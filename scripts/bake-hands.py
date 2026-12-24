@@ -1,4 +1,4 @@
-"""Esculpe as mãos (SDF com união suave) e grava public/models/hands.bin.
+"""Esculpe as mãos (SDF com união suave) e grava public/models/hands.bin e fore.bin.
 
 Unidades: cm. O ferrolho fica em y=0, com a traseira em z=0 e o cano para -Z.
 Formato: para cada parte, uint32 nVert, uint32 nIdx, int16 pos[3n] (1/500 cm),
@@ -76,6 +76,17 @@ def left(P):
     d = smin(d, cap(P, (-4.5, -10.3, 5.4), (-5.0, -11.3, 7.0), 2.62, 2.62), 0.15)
     return d + leather(P)
 
+def fore(P):
+    """Esquerda por baixo da telha das armas longas, cujo eixo passa pela origem."""
+    d = ell(P, (-0.5, -3.0, 0.4), (2.5, 1.45, 3.6), 0.12)
+    d = smin(d, cap(P, (-0.9, -3.4, 2.2), (-2.9, -5.6, 6.0), 2.0, 2.25), 1.5)
+    for z, r in zip([-2.9, -1.0, 0.9, 2.7], [.95, 1.0, .97, .85]):
+        pts = [(0.7, -3.3, z), (2.75, -2.35, z - .1), (3.05, -0.1, z - .3), (2.35, 1.5, z - .5)]
+        d = smin(d, chain(P, pts, [r * 1.05, r, r * .93, r * .78]), 0.3)
+    d = smin(d, chain(P, [(-1.9, -3.0, 2.0), (-3.05, -1.2, 0.2), (-2.75, 0.9, -2.2)], [1.45, 1.05, .82]), 0.45)
+    d = smin(d, cap(P, (-2.8, -5.5, 5.8), (-3.5, -6.5, 7.4), 2.55, 2.55), 0.15)
+    return d + leather(P)
+
 def sleeve(a, b, r0, r1):
     a, b = np.array(a, float), np.array(b, float)
     ax = (b - a) / np.linalg.norm(b - a)
@@ -109,12 +120,22 @@ PARTS = [
     bake(sleeve((2.95, -10.9, 7.2), (6.5, -18, 30), 2.95, 5.2), (-3, -26, 3), (14, -4, 36), 0.32, 5000),
     bake(sleeve((-4.9, -11.1, 6.7), (-9.5, -18.5, 29), 2.95, 5.2), (-17, -27, 3), (0, -4, 36), 0.32, 5000),
 ]
-out = b""
-for v, n, t in PARTS:
-    out += np.array([len(v), t.size], "<u4").tobytes()
+def save(path, parts):
+    out = b""
+    for v, n, t in parts:
+        out += pack(v, n, t)
+        print(len(v), len(t))
+    open(path, "wb").write(out)
+    print(path, len(out))
+
+def pack(v, n, t):
+    out = np.array([len(v), t.size], "<u4").tobytes()
     p = np.round(v * 500).astype("<i2").tobytes()
     q = np.round(n * 127).astype("i1").tobytes()
-    out += p + b"\0" * (-len(p) % 4) + q + b"\0" * (-len(q) % 4) + t.astype("<u4").tobytes()
-    print(len(v), len(t))
-open("public/models/hands.bin", "wb").write(out)
-print(len(out))
+    return out + p + b"\0" * (-len(p) % 4) + q + b"\0" * (-len(q) % 4) + t.astype("<u4").tobytes()
+
+save("public/models/hands.bin", PARTS)
+save("public/models/fore.bin", [
+    bake(fore, (-7.5, -10.5, -5.5), (5.5, 3.5, 11.5), 0.15, 15000),
+    bake(sleeve((-3.4, -6.4, 7.0), (-9.5, -16, 29), 2.9, 5.2), (-17, -24, 3), (2, -1, 36), 0.32, 5000),
+])

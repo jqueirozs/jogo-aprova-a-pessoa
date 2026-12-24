@@ -67,5 +67,19 @@
     const dy = Math.max(box.y - p.y, 0, p.y - box.y - box.h);
     return Math.hypot(dx, dy);
   }
-  self.Hit = { zoneFromPose, zoneFromBox, toBox };
+  /**
+   * Distância aproximada em metros, pelo tamanho do corpo na imagem: 1,70 m em
+   * pé, 50 cm de ombro a quadril. Vale a medida que der mais perto, porque quem
+   * está agachado ou cortado pela borda parece menor, nunca maior.
+   * `n` é a altura da imagem; 0,63 vem da abertura comum da câmera deitada.
+   */
+  function metres(box, lm, n, zoom = 1) {
+    let k = box.h / n / 1.7;
+    if (lm) {
+      const mid = (a, b) => ({ x: (lm[a].x + lm[b].x) / 2, y: (lm[a].y + lm[b].y) / 2 });
+      k = Math.max(k, dist(mid(11, 12), mid(23, 24)) / n / 0.5);
+    }
+    return zoom / (0.63 * Math.max(k, 1e-3));
+  }
+  self.Hit = { metres, zoneFromPose, zoneFromBox, toBox };
 })();

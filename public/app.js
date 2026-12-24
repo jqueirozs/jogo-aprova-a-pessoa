@@ -1,7 +1,7 @@
 import { Scene, lookFrom, lookYawPitch } from "./scene.js";
 import { Vision, ASSIST } from "./vision.js";
 import { OnlineNet, LocalNet } from "./net.js";
-import { RULES, OPTIONS, cleanName } from "./logic.js";
+import { RULES, OPTIONS, WEAPONS, MAINS, cleanName } from "./logic.js";
 import { play, unlock, setMuted, buzz } from "./sound.js";
 import { art } from "./art.js";
 import qrcode from "./vendor/qrcode.mjs";
@@ -31,10 +31,10 @@ let screen_ = "home", running = false, scene = null;
 const vision = new Vision($("cam"));
 let assist = store.get("assist") in ASSIST ? store.get("assist") : "normal";
 let muted = store.get("mudo") === "1";
-vision.assist = ASSIST[assist];
+let gun = MAINS.includes(store.get("arma")) ? store.get("arma") : MAINS[0];
 setMuted(muted);
 
-const G = { n: 0, sent: 0, ammo: RULES.mag, lastFire: 0, holding: false, seen: 0, killAt: 0, overAt: 0, aimHold: 0, item: null, fps: 0 };
+const G = { n: 0, sent: 0, ammo: 0, lastFire: 0, swapAt: 0, blockAt: -1e4, asked: "", holding: false, seen: 0, killAt: 0, overAt: 0, aimHold: 0, item: null, fps: 0 };
 const now = () => Date.now() + offset;
 
 function show(name) {
@@ -93,8 +93,9 @@ $("bTrain").onclick = async () => {
   unlock();
   if (!(await prepare())) return;
   G.seen = 0;
+  G.asked = "";
   view = null;
-  net = new LocalNet(cleanName($("name").value) || "Você", handlers);
+  net = new LocalNet(cleanName($("name").value) || "Você", gun, handlers);
   net.on.aim = () => { play("charge"); scene.drone.aim = true; setTimeout(() => (scene.drone.aim = false), 950); };
   net.send({ k: "ready" });
 };
@@ -112,6 +113,7 @@ const handlers = {
 
 function enterRoom(code, name) {
   unlock();
+  G.asked = "";
   room = code;
   view = null;
   G.seen = 0;
@@ -178,9 +180,31 @@ seg("oGoal", OPTIONS.goal, (v) => `${v}`, (v) => net?.send({ k: "opts", goal: v 
 seg("oTime", OPTIONS.time, (v) => `${v} min`, (v) => net?.send({ k: "opts", time: v }));
 seg("oHide", OPTIONS.hide, (v) => `${v} s`, (v) => net?.send({ k: "opts", hide: v }));
 const AIM = { facil: ["Com ajuda", "O tiro que passa perto também conta."], normal: ["Normal", "Pequena folga em volta do corpo."], dificil: ["Exata", "Só conta se a mira estiver em cima."] };
-seg("oAim", Object.keys(AIM), (v) => AIM[v][0], (v) => { assist = v; store.set("assist", v); vision.assist = ASSIST[v]; drawAim(); });
+seg("oAim", Object.keys(AIM), (v) => AIM[v][0], (v) => { assist = v; store.set("assist", v); setAssist(); drawAim(); });
 function drawAim() { mark("oAim", assist); text("aimNote", AIM[assist][1] + " Só vale para você."); }
 drawAim();
+/** A folga da mira é a escolhida, vezes a da arma na mão. */
+function setAssist() {
+  const W = WEAPONS[view?.me.gun ?? "pistol"];
+  vision.assist = ASSIST[assist] * (vision.zoom > 1 ? 1 : W.spread);
+}
+setAssist();
+const useIcon = (href) => `<svg><use href="${href}"/></svg>`;
+for (const id of ["oGun", "dGun"]) {
+  seg(id, MAINS, (k) => WEAPONS[k].name, (k) => { gun = k; store.set("arma", k); askGun(); drawGuns(); });
+  for (const b of $(id).children) b.insertAdjacentHTML("afterbegin", useIcon(`#g-${b.dataset.v}`));
+}
+function drawGuns() {
+  mark("oGun", gun); mark("dGun", gun);
+  text("gunNote", `${WEAPONS[gun].note} A pistola vai sempre junto.`);
+}
+drawGuns();
+/** Conta ao servidor a arma escolhida; ela vale a partir da próxima vida. */
+function askGun() {
+  if (!net || !view || G.asked === gun) return;
+  G.asked = gun; // antes de enviar: no treino a resposta chega dentro do send
+  if (!net.send({ k: "load", gun })) G.asked = "";
+}
 const BETS = ["lava a louça", "faz massagem de 15 min", "leva café na cama", "faz o jantar", "entrega o controle remoto"];
 seg("oBet", BETS, (v) => v, (v) => net?.send({ k: "opts", bet: view?.opts.bet === v ? "" : v }));
 $("bet").onchange = () => net?.send({ k: "opts", bet: $("bet").value });
@@ -333,6 +357,8 @@ function onState(v, serverNow) {
   if (v.me.shots === 0 && (!old || old.me.shots !== 0)) G.sent = 0;
   G.sent = Math.max(G.sent, v.me.shots);
   G.ammo = v.me.ammo - (G.sent - v.me.shots);
+  if (!old && v.me.load === gun) G.asked = gun;
+  askGun();
 
   const live = v.phase === "countdown" || v.phase === "playing";
   if (live && (!running || old?.phase === "over")) {
@@ -366,6 +392,7 @@ async function resumeAfterReload() {
 
 // ── acontecimentos ──
 const NAME = { mag: "pente", kit: "kit médico", vest: "colete" };
+const thing = (e) => (e.type === "gun" ? WEAPONS[e.gun].um : `um ${NAME[e.type]}`);
 const ICON = { mag: "#i-mag", kit: "#i-heal", vest: "#i-vest" };
 let toastT;
 function toast(t, ms = 1600) {
@@ -393,14 +420,16 @@ function onEvent(e) {
     case "go": call("Valendo!"); play("go"); scene.raise(); break;
     case "sudden": call("Morte súbita", "o próximo ponto vence", 2200); play("go"); break;
     case "resumed": if (view.phase === "playing" && !view.me.dead) scene.raise(); break;
-    case "shot": if (!mine) play("far"); break;
+    case "shot": if (!mine) play("far", e.gun); break;
     case "hit": mine ? iHit(e) : gotHit(e); break;
-    case "block": if (mine) { number("protegido", ""); play("block"); } else play("block"); break;
-    case "reload": if (mine) { scene.reload(RULES.reloadMs / 1000); play("reload"); } break;
-    case "heal": if (mine) { scene.heal(RULES.healMs / 1000); play("heal"); } break;
+    case "block": if (mine && performance.now() - G.blockAt > 700) { G.blockAt = performance.now(); number("protegido", ""); }
+      play("block");
+      break;
+    case "reload": if (mine) { const k = view.me.gun; syncGun(); setZoom(false); scene.reload(WEAPONS[k].reloadMs / 1000); play("reload", k); } break;
+    case "heal": if (mine) { setZoom(false); scene.heal(RULES.healMs / 1000); play("heal"); } break;
     case "healed": toast("+50 de vida"); play("healed"); break;
-    case "pick": play("item"); toast(`Tem um ${NAME[e.type]} por perto`); break;
-    case "take": toast(`+1 ${NAME[e.type]}`); play("take"); buzz(25); break;
+    case "pick": play("item"); toast(`Tem ${thing(e)} por perto`); break;
+    case "take": toast(e.type === "gun" ? `Você pegou ${thing(e)}` : `+1 ${NAME[e.type]}`); play("take"); buzz(25); break;
     case "spawn":
       if (mine) { on("dead", false); scene.raise(); play("spawn"); toast("Protegido por 3 segundos"); }
       else if (net.local) moveDrone(true);
@@ -441,10 +470,11 @@ function gotHit(e) {
   scene.hurt();
   if (scene.anim?.k === "heal") scene.cancel();
   pulse($("hurt"), [{ opacity: 1 }, { opacity: 0 }], 480);
-  if (e.kill) die();
+  if (e.kill) { text("killGun", `com ${WEAPONS[e.gun].um}`); die(); }
 }
 function die() {
   G.holding = false;
+  setZoom(false);
   scene.hide();
   play("death");
   text("killer", view.foe.name);
@@ -455,11 +485,44 @@ function die() {
 }
 
 // ── HUD ──
-$("ticks").replaceChildren(...Array.from({ length: RULES.mag }, () => document.createElement("u")));
+/** A arma do servidor chegou diferente da que está na mão: troca o modelo e o HUD. */
+function syncGun() {
+  const m = view.me, k = m.gun;
+  if (scene.gunKey !== k) {
+    const quiet = !canAct();
+    setZoom(false);
+    scene.setGun(k, m.ammo === 0);
+    if (!quiet) { play("swap"); G.swapAt = performance.now(); }
+    G.lastFire = 0;
+  }
+  if ($("ticks").dataset.gun !== k) {
+    $("ticks").dataset.gun = k;
+    $("ticks").replaceChildren(...Array.from({ length: WEAPONS[k].mag }, () => document.createElement("u")));
+    $("stage").classList.toggle("sniper", !!WEAPONS[k].zoom);
+  }
+  setAssist();
+  const next = nextGun();
+  $("bSwap").style.display = next ? "" : "none";
+  if (next) { $("swapI").setAttribute("href", `#g-${next}`); text("swapN", m.guns[next].ammo); }
+}
+function nextGun() {
+  const keys = Object.keys(view.me.guns);
+  return keys.length > 1 ? keys[(keys.indexOf(view.me.gun) + 1) % keys.length] : null;
+}
+function setZoom(on_) {
+  const z = on_ ? WEAPONS[view.me.gun].zoom ?? 1 : 1;
+  if (vision.zoom === z) return;
+  vision.zoom = z;
+  vision.last = null;
+  scene?.setZoom(z);
+  $("cam").style.setProperty("--zoom", z);
+  $("stage").classList.toggle("zoom", z > 1);
+  setAssist();
+}
 function drawAmmo() {
-  const a = Math.max(0, G.ammo);
+  const a = Math.max(0, G.ammo), mag = WEAPONS[view.me.gun].mag;
   text("ammoN", a);
-  [...$("ticks").children].forEach((u, i) => u.classList.toggle("no", i < RULES.mag - a));
+  [...$("ticks").children].forEach((u, i) => u.classList.toggle("no", i < mag - a));
   $("bReload").classList.toggle("now", a === 0 && view.me.mags > 0 && !view.me.reload);
 }
 function drawHud() {
@@ -470,9 +533,10 @@ function drawHud() {
   $("hpB").style.height = `${m.armor}%`;
   $("hp").classList.toggle("bad", m.hp <= 30);
   $("low").style.setProperty("--low", m.dead ? 0 : [0, 0.95, 0.6, 0.27, 0][Math.ceil(m.hp / 25)] ?? 0);
+  syncGun();
   drawAmmo();
   text("mags", `/ ${m.mags}`);
-  $("bReload").classList.toggle("dim", !(m.mags > 0 && m.ammo < RULES.mag));
+  $("bReload").classList.toggle("dim", !(m.mags > 0 && m.ammo < WEAPONS[m.gun].mag));
   text("kits", m.kits);
   $("bHeal").classList.toggle("dim", !(m.kits > 0 && m.hp < RULES.hp));
   $("bHeal").classList.toggle("now", m.kits > 0 && m.hp <= 50);
@@ -484,8 +548,8 @@ function drawHud() {
     if (m.pick) {
       const h = scene.heading();
       const base = hasMotion() ? h.yaw : M.yaw;
-      scene.showItem(m.pick.type, base + (m.pick.yaw * Math.PI) / 180, (m.pick.pitch * Math.PI) / 180);
-      $("ptrI").setAttribute("href", ICON[m.pick.type]);
+      scene.showItem(m.pick.gun ?? m.pick.type, base + (m.pick.yaw * Math.PI) / 180, (m.pick.pitch * Math.PI) / 180);
+      $("ptrI").setAttribute("href", m.pick.gun ? `#g-${m.pick.gun}` : ICON[m.pick.type]);
     } else scene.hideItem();
   }
   $("stage").classList.toggle("off", v.phase !== "playing" || !!m.dead);
@@ -499,6 +563,7 @@ function drawPause() {
   on("pause", open && !v.resumeAt);
   if (!open || v.resumeAt) return;
   G.holding = false;
+  setZoom(false);
   scene.cancel();
   const conn = cut || p.why === "conn";
   text("pTitle", conn ? "Conexão perdida" : "Pausado");
@@ -513,7 +578,8 @@ const canAct = () => running && view?.phase === "playing" && !view.paused && !vi
 function fire() {
   const t = performance.now();
   if (!canAct() || $("turn").classList.contains("on")) return;
-  if (scene.anim || view.me.reload || view.me.heal || t - G.lastFire < 205) return;
+  const W = WEAPONS[view.me.gun];
+  if (scene.anim || view.me.reload || view.me.heal || t - G.lastFire < W.fireMs || t - G.swapAt < RULES.swapMs) return;
   G.lastFire = t;
   if (G.ammo <= 0) {
     play("dry");
@@ -527,24 +593,29 @@ function fire() {
   // No treino o servidor é local e já respondeu dentro do send.
   G.sent = Math.max(G.sent, view.me.shots) + (net.local ? 0 : 1);
   G.ammo = view.me.ammo - (G.sent - view.me.shots);
-  const drone = net.local ? scene.droneHit() : null;
+  const spread = vision.zoom > 1 ? 1 : W.spread;
+  const drone = net.local ? scene.droneHit(spread) : null;
   const at = scene.heading();
   scene.fire(G.ammo === 0);
-  play("shot");
-  buzz(35);
-  $("cross").style.setProperty("--g", "11px");
+  play("shot", view.me.gun);
+  buzz(W.holdMs === 110 ? 15 : 35);
+  $("cross").style.setProperty("--g", W.fireMs > 400 ? "18px" : "11px");
   setTimeout(() => $("cross").style.setProperty("--g", "0px"), 90);
   drawAmmo();
-  if (drone) return void net.send({ k: "hit", n, zone: drone });
-  vision.shoot(n).then((r) => {
-    if (r.zone) net?.send({ k: "hit", n, zone: r.zone });
-    else if (running) scene.hole(at);
+  // Perto, médio, longe: só a escopeta liga para isso.
+  const far = (m) => (m == null ? 1 : m < 3 ? 0 : m < 5 ? 1 : 2);
+  if (drone) return void net.send({ k: "hit", n, zone: drone, far: far(scene.drone.dist) });
+  const to = net;
+  vision.shoot().then((r) => {
+    if (net !== to) return;
+    if (r.zone) net.send({ k: "hit", n, zone: r.zone, far: far(r.m) });
+    else if (running) for (let i = W.spread > 2 ? 7 : 1; i--;) scene.hole(at, W.spread > 2 ? 0.16 : 0.02);
   });
 }
 function reload() {
   if (!canAct() || scene.anim) return;
   if (view.me.mags < 1) return toast("Sem pentes: procure um pela casa");
-  if (G.ammo >= RULES.mag) return;
+  if (G.ammo >= WEAPONS[view.me.gun].mag) return;
   net.send({ k: "reload" });
 }
 function heal() {
@@ -552,6 +623,18 @@ function heal() {
   if (view.me.hp >= RULES.hp) return toast("A vida já está cheia");
   if (view.me.kits < 1) return toast("Sem kit médico");
   net.send({ k: "heal" });
+}
+function swap() {
+  if (!canAct() || view.me.heal) return;
+  const to = nextGun();
+  if (!to || performance.now() - G.swapAt < RULES.swapMs || !net.send({ k: "swap", to })) return;
+  G.swapAt = performance.now();
+  G.holding = false;
+}
+function scope() {
+  if (!canAct() || scene.anim || !WEAPONS[view.me.gun].zoom) return;
+  setZoom(vision.zoom === 1);
+  play("scope");
 }
 function take() { if (canAct() && G.item) net.send({ k: "take", id: G.item.id }); }
 
@@ -566,6 +649,8 @@ press("bFire", startFire, stopFire);
 press("fireZone", startFire, stopFire);
 press("bReload", reload);
 press("bHeal", heal);
+press("bSwap", swap);
+press("bScope", scope);
 press("ptr", take);
 press("bPause", () => net?.send({ k: "pause" }));
 $("bResume").onclick = () => net?.send({ k: "resume" });
@@ -605,6 +690,8 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyR") reload();
   if (e.code === "KeyH") heal();
   if (e.code === "KeyE") take();
+  if (e.code === "KeyQ") swap();
+  if (e.code === "KeyF") scope();
   if (e.code === "KeyP") net?.send({ k: view?.paused ? "resume" : "pause" });
 });
 addEventListener("keyup", (e) => { held.delete(e.code); if (e.code === "Space") stopFire(); });
@@ -613,6 +700,7 @@ addEventListener("keyup", (e) => { held.delete(e.code); if (e.code === "Space") 
 function moveDrone(fresh = false) {
   const h = scene.heading();
   const yaw = h.yaw + (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * (fresh ? 0.9 : 0.5));
+  scene.drone.dist = 2.2 + Math.random() * 3.6;
   scene.droneTo(yaw, 0.02 + Math.random() * 0.28, fresh);
   G.droneAt = performance.now() + 4200 + Math.random() * 2500;
 }
@@ -638,6 +726,7 @@ function startGame() {
   for (const id of ["dead", "over", "pause", "call", "toast", "turn"]) on(id, false);
   $("dead").classList.remove("fade");
   $("over").classList.remove("lost");
+  setZoom(false);
   scene.lower = scene.lowerTo = 1;
   scene.anim = null;
   scene.drone.visible = false;
@@ -652,6 +741,7 @@ function startGame() {
 }
 function stopGame() {
   running = false;
+  setZoom(false);
   cancelAnimationFrame(raf);
   vision.run(false);
   lock?.release?.().catch(() => {});
@@ -695,7 +785,8 @@ function frame(t) {
     $("clock").classList.toggle("hot", v.sudden || left <= 30);
     if (v.me.dead) text("respawn", Math.max(1, Math.ceil((v.me.dead - frozen) / 1000)));
     if (v.me.hp <= 30 && !v.me.dead && !v.paused && t - lastHeart > 900) { lastHeart = t; play("heart"); }
-    if (G.holding && t - G.lastFire > 260) fire();
+    const auto = WEAPONS[v.me.gun].holdMs;
+    if (G.holding && auto && t - G.lastFire >= auto) fire();
     aimAndItems(dt);
     if (net.local && !v.paused) {
       if (!scene.drone.visible && !v.foe.dead) moveDrone(true);
@@ -706,7 +797,7 @@ function frame(t) {
 function aimAndItems(dt) {
   const v = view;
   const seen = vision.last && performance.now() - vision.last.at < 350 ? vision.last.zone : null;
-  const locked = !!seen || (net.local && !!scene.droneHit());
+  const locked = !!seen || (net.local && !!scene.droneHit(vision.zoom > 1 ? 1 : WEAPONS[v.me.gun].spread));
   $("cross").classList.toggle("lock", locked);
   const ring = $("ring");
   const busy = v.me.reload || v.me.heal;
@@ -737,7 +828,7 @@ function aimAndItems(dt) {
   } else $("ptr").style.display = "none";
   let k = 0, green = false;
   if (busy && v.me.heal) { k = 1 - (v.me.heal - now()) / RULES.healMs; green = true; }
-  else if (busy) k = 1 - (v.me.reload - now()) / RULES.reloadMs;
+  else if (busy) k = 1 - (v.me.reload - now()) / WEAPONS[v.me.gun].reloadMs;
   else if (G.aimHold > 0) k = G.aimHold / 0.55;
   ring.style.opacity = k > 0 && !v.paused ? 1 : 0;
   ring.style.setProperty("--o", 276.5 * (1 - Math.min(1, Math.max(0, k))));

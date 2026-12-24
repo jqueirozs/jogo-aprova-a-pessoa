@@ -73,6 +73,11 @@ fieldset{border:0;margin:0;padding:0;display:grid;gap:8px;align-content:start}
 .seg button[aria-pressed=true],.chips button[aria-pressed=true]{background:#fff;color:var(--bg)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{min-height:44px;padding:0 14px;background:var(--panel);border-radius:4px}
+.guns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.guns button{min-height:74px;padding:9px 8px 7px;background:var(--panel);border-radius:4px;display:grid;gap:5px;justify-items:center;align-content:center;font-weight:600;font-size:15px;line-height:1.1}
+.guns svg{width:78px;height:34px}
+.guns button[aria-pressed=true]{background:#fff;color:var(--bg)}
+@media(min-width:560px){.guns{grid-template-columns:repeat(4,minmax(0,1fr))}}
 #room footer{display:grid;gap:10px;position:sticky;bottom:0;background:linear-gradient(#0c0a2b00,var(--bg) 22px);padding:24px 0 calc(10px + var(--sb));margin-bottom:calc(-18px - var(--sb))}
 @media(min-width:700px){
   #home{grid-template:100dvh/1.15fr 1fr}
@@ -114,6 +119,23 @@ body[data-screen=game] #stage{display:block}
 #bHeal{left:calc(var(--l) + 28px);bottom:var(--b);width:72px;height:72px}
 #bHeal.now{border-color:#63ffa1;color:#63ffa1}
 #bHeal em{position:absolute;right:-5px;top:-5px;min-width:24px;height:24px;border-radius:12px;background:#fff;color:#0c0a2b;font:700 17px/24px BC,sans-serif;text-align:center}
+#bHeal em,#bSwap em{pointer-events:none}
+#bSwap{left:calc(var(--l) + 112px);bottom:var(--b);width:72px;height:72px}
+#bSwap svg{width:50px;height:24px}
+#bSwap em{position:absolute;right:-5px;top:-5px;min-width:24px;height:24px;padding:0 5px;border-radius:12px;background:#fff;color:#0c0a2b;font:700 17px/24px BC,sans-serif;text-align:center}
+#bScope{display:none;right:calc(var(--r) + 40px);bottom:calc(var(--b) + 106px);width:66px;height:66px}
+#stage.sniper #bScope{display:grid}
+#bScope svg{width:34px;height:34px}
+#scope{position:absolute;inset:0;display:none;pointer-events:none;background:radial-gradient(circle 46vh at center,#0000 0 96%,#000 99%)}
+#stage.rot #scope{background:radial-gradient(circle 46vw at center,#0000 0 96%,#000 99%)}
+#scope i{position:absolute;background:#000c}
+#scope i:first-child{left:0;right:0;top:50%;height:1.5px;margin-top:-.75px}
+#scope i:last-child{top:0;bottom:0;left:50%;width:1.5px;margin-left:-.75px}
+#stage.zoom #scope{display:block}
+#stage.zoom #cross i{display:none}
+#stage.zoom #bScope{background:#fff;color:#0c0a2b}
+#stage.zoom #marker,#stage.zoom #nums{z-index:1}
+#cam{transform:scale(var(--zoom,1))}
 #hud span,#hud small{font-family:BC,sans-serif;font-weight:700;text-shadow:0 0 4px #000a,0 1px 1px #0008}
 #tl{position:absolute;left:var(--l);top:var(--t);display:flex;align-items:center;gap:10px;font-size:24px}
 #tl button{position:static;width:44px;height:44px;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;background:#0b0b1838;filter:drop-shadow(0 0 2px #0009)}
@@ -165,12 +187,20 @@ body[data-screen=game] #stage{display:block}
 #stage.rot #call b{font-size:min(38vw,150px)}
 #call.word b{font-size:86px}
 #call span{font-weight:600;font-size:21px;margin-top:12px;text-shadow:0 0 6px #000,0 0 3px #000}
-#dead{background:linear-gradient(#e10016,#b80012);gap:20px}
+#dead{background:linear-gradient(#e10016,#b80012);gap:min(14px,3vh)}
 #dead.fade{background:#6b0012b8;transition:background .5s}
 #dead .card{opacity:0;transform:skewX(-8deg) scale(1.15);background:#0d0b18e8;padding:14px 56px 16px;border-left:8px solid var(--red)}
 #dead.fade .card{opacity:1;transform:skewX(-8deg);transition:.22s}
 #dead .card span{display:block;color:#ffc7cf;font-weight:600}
 #killer{display:block;font-size:62px;line-height:1}
+#dead .card #killGun{color:#fff}
+#deadGuns{opacity:0;display:grid;gap:6px;justify-items:center}
+#deadGuns small{color:#ffd9de;font-weight:600}
+#deadGuns .guns{grid-template-columns:repeat(4,118px)}
+#deadGuns button{min-height:58px;background:#0d0b18b8;font-size:14px;padding:5px 4px}
+#deadGuns button[aria-pressed=true]{background:#fff}
+#deadGuns svg{width:58px;height:25px}
+#dead.fade #deadGuns{opacity:1;pointer-events:auto;transition:opacity .3s .2s}
 #dead p{opacity:0;font-size:20px;font-weight:600;display:flex;align-items:center;gap:12px}
 #dead.fade p{opacity:1;transition:opacity .3s .2s}
 #respawn{font:800 italic 44px/1 BC,sans-serif;min-width:30px}
@@ -212,6 +242,8 @@ body[data-screen=game] #stage{display:block}
 #prep.err .bar,#prep:not(.err) #prOk{display:none}
 #tip{position:fixed;left:50%;bottom:calc(24px + var(--sb));z-index:12;translate:-50% 0;background:#fff;color:var(--bg);font-weight:600;padding:11px 18px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 #tip.on{opacity:1}
+/* celulares baixinhos: a escolha da arma precisa caber embaixo do cartão */
+@media(max-height:350px),(max-width:350px){#dead .card{padding:6px 44px 8px}#killer{font-size:48px}#deadGuns small{display:none}}
 @media(prefers-reduced-motion:reduce){#bReload.now{animation:none;background:var(--red)}}
 #stage.rot.flip{--sl:env(safe-area-inset-bottom,0px);--sr:env(safe-area-inset-top,0px);--st:env(safe-area-inset-left,0px);--sb:env(safe-area-inset-right,0px)}
 #stage.rot.flip #turn>*{transform:rotate(90deg)}

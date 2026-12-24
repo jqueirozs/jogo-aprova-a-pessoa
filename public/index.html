@@ -29,6 +29,12 @@
   <symbol id="i-mag" viewBox="0 0 24 24"><path d="M7 3h8l3 16H9.5zM8 7h8.6M8.8 11h8.6M9.4 15h8.6M8.6 22H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-vest" viewBox="0 0 24 24"><path d="M5 3h4c.4 2.6 1.4 4 3 4s2.600-1.400 3-4h4l1 9-1.500 9h-13L4 12zM8 12h8M8 16h8" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-turn" viewBox="0 0 48 48"><rect x="6" y="17" width="36" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 10c5-5 15-5 20 0m1-6v7h-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="g-pistol" viewBox="0 0 64 28"><path fill="currentColor" d="M12 6h38v7H36l-1 4h-6l1-3h-3l4 11h-10l-5-12h-4z"/></symbol>
+  <symbol id="g-smg" viewBox="0 0 64 28"><path fill="currentColor" d="M2 8h6v2h4V8h9V4h9v4h15v2h16v3H45v2H34l2 11h-6l-2-11h-3l-2 0 2 9h-6l-3-9h-5v-2H8v6H4z"/></symbol>
+  <symbol id="g-shotgun" viewBox="0 0 64 28"><path fill="currentColor" d="M1 14l14-6h47v3H52v3H34v2H24l-1 0 1 4h-5l-3-5-13 7z"/></symbol>
+  <symbol id="g-sniper" viewBox="0 0 64 28"><path fill="currentColor" d="M1 14l13-2h4V9h-2V4h5l2 1h7l3-2h3v6h-8v3h12v1h24v2H40v2H30v4h-5v-4h-4l1 5h-5l-3-5-12 4z"/></symbol>
+  <symbol id="g-revolver" viewBox="0 0 64 28"><path fill="currentColor" d="M10 4l4 2h38v5H36v3h-4l-1 3h-5l1-3h-5c-4 2-4 7-3 12H8c-1-8 2-12 5-16z"/></symbol>
+  <symbol id="i-scope" viewBox="0 0 24 24"><path d="M12 4.500a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15M12 1.500v6M12 16.500v6M1.500 12h6M16.500 12h6" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/></symbol>
   <symbol id="i-snd" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9c1.700 1.700 1.700 4.300 0 6M18 6.500c3 3 3 8 0 11" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
@@ -75,6 +81,7 @@
     <div class="p foe"><b id="foeName"></b><span id="foeState"></span></div>
   </section>
   <section class="opts">
+    <fieldset class="wide"><legend>Sua arma</legend><div class="guns" id="oGun"></div><small id="gunNote"></small></fieldset>
     <fieldset><legend>Vence quem eliminar</legend><div class="seg" id="oGoal"></div></fieldset>
     <fieldset><legend>Tempo de partida</legend><div class="seg" id="oTime"></div></fieldset>
     <fieldset><legend>Tempo para se esconder</legend><div class="seg" id="oHide"></div></fieldset>
@@ -92,6 +99,7 @@
 <!-- ───────── jogo ───────── -->
 <div id="stage" aria-hidden="true">
   <canvas id="gl"></canvas>
+  <div id="scope"><i></i><i></i></div>
   <div id="hurt"></div><div id="low"></div>
   <div id="hud">
     <div id="fireZone"></div>
@@ -103,6 +111,8 @@
     <div id="toast"></div>
     <div id="hp"><span id="hpN">100</span><div><u id="hpA"></u><u id="hpB"></u></div></div>
     <button id="bHeal" class="rnd" aria-label="Usar kit médico"><svg><use href="#i-heal"/></svg><em id="kits">1</em></button>
+    <button id="bSwap" class="rnd" aria-label="Trocar de arma"><svg><use id="swapI" href="#g-pistol"/></svg><em id="swapN">17</em></button>
+    <button id="bScope" class="rnd" aria-label="Luneta"><svg><use href="#i-scope"/></svg></button>
     <div id="ammo"><span id="ammoN">17</span><small id="mags"></small><div id="ticks"></div></div>
     <button id="bReload" class="rnd" aria-label="Recarregar"><svg><use href="#i-reload"/></svg></button>
     <button id="bFire" class="rnd" aria-label="Atirar"><svg><use href="#i-bullet"/></svg></button>
@@ -110,7 +120,7 @@
     <svg id="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/></svg>
   </div>
   <div id="call"><b></b><span></span></div>
-  <div id="dead"><div class="card"><span>eliminado por</span><b id="killer"></b></div><p><b id="respawn">6</b> Corra e se esconda</p></div>
+  <div id="dead"><div class="card"><span>eliminado por</span><b id="killer"></b><span id="killGun"></span></div><p><b id="respawn">6</b> Corra e se esconda</p><div id="deadGuns"><small>Renascer com</small><div class="guns" id="dGun"></div></div></div>
   <div id="turn"><svg><use href="#i-turn"/></svg><b>Deite o celular</b></div>
   <div id="pause"><div>
     <h2 id="pTitle">Pausado</h2><p id="pText"></p>

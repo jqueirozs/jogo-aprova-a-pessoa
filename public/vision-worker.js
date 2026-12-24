@@ -54,7 +54,7 @@ function people(img) {
   }));
 }
 
-function analyse(img, assist, deep) {
+function analyse(img, assist, deep, zoom) {
   const n = img.width, aim = { x: n / 2, y: n / 2 };
   const found = people(img).sort((a, b) => Hit.toBox(a, aim) - Hit.toBox(b, aim) || b.score - a.score);
   const box = found[0];
@@ -63,17 +63,17 @@ function analyse(img, assist, deep) {
   if (Hit.toBox(box, aim) > assist * box.h * 1.2) return { box: norm, zone: null };
   // A mira usa a mesma análise do tiro, para vermelho querer dizer "acerta".
   // Só em aparelho lento ela se contenta com a caixa, reavaliando de vez em quando.
-  if (!deep && poseMs > 110 && Math.random() > 0.1) return { box: norm, zone: Hit.zoneFromBox(box, aim, assist, 0.2) };
+  if (!deep && poseMs > 110 && Math.random() > 0.1) return { box: norm, m: Hit.metres(box, null, n, zoom), zone: Hit.zoneFromBox(box, aim, assist, 0.2) };
   const s = Math.max(48, Math.max(box.w, box.h) * 1.25);
   const ox = Math.round(box.x + box.w / 2 - s / 2), oy = Math.round(box.y + box.h / 2 - s / 2);
   const t = performance.now();
   const r = pose.detect(crop(img, ox, oy, s));
   poseMs = poseMs ? poseMs * 0.8 + (performance.now() - t) * 0.2 : performance.now() - t;
   const p = r.landmarks[0];
-  if (!p) return { box: norm, zone: box.score > 0.38 ? Hit.zoneFromBox(box, aim, assist * 0.5) : null, how: "box" };
+  if (!p) return { box: norm, m: Hit.metres(box, null, n, zoom), zone: box.score > 0.38 ? Hit.zoneFromBox(box, aim, assist * 0.5) : null, how: "box" };
   const S = Math.round(s);
   const lm = p.map((q) => ({ x: q.x * S + ox, y: q.y * S + oy }));
-  return { box: norm, zone: Hit.zoneFromPose(lm, aim, box, assist), how: "pose", lm: lm.map((q) => [q.x / n, q.y / n]) };
+  return { box: norm, m: Hit.metres(box, lm, n, zoom), zone: Hit.zoneFromPose(lm, aim, box, assist), how: "pose", lm: lm.map((q) => [q.x / n, q.y / n]) };
 }
 
 self.addEventListener("message", async ({ data: m, origin }) => {
@@ -86,7 +86,7 @@ self.addEventListener("message", async ({ data: m, origin }) => {
     }
     const t = performance.now();
     const img = new ImageData(new Uint8ClampedArray(m.buf), m.size, m.size);
-    const r = analyse(img, m.assist, m.k === "shot");
+    const r = analyse(img, m.assist, m.k === "shot", m.zoom);
     reply({ k: m.k, n: m.n, ms: performance.now() - t, ...r });
   } catch (e) {
     reply({ k: "error", for: m.k, n: m.n, message: String(e?.message ?? e) });

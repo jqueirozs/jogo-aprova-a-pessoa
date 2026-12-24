@@ -35,7 +35,11 @@ export class Vision {
     this.progress = 0;
     this.onprogress = () => {};
     this.assist = ASSIST.normal;
+    this.zoom = 1; // luneta: recorta só o miolo da imagem
+    this.shooting = false;
+    this.queued = null;
     this.waiting = new Map();
+    this.shotN = 0;
     this.busy = false;
     this.last = null; // último olhar: {box, zone, at}
     this.rot = 0; // -1 | 0 | 1: celular deitado com a rotação da tela travada
@@ -127,7 +131,7 @@ export class Vision {
     const W = v.videoWidth, H = v.videoHeight, [sw, sh] = this.size;
     if (!W || v.readyState < 2) return null;
     const scale = Math.max(sw / W, sh / H);
-    const side = (this.rot ? sw : sh) / scale;
+    const side = (this.rot ? sw : sh) / scale / this.zoom;
     ctx.setTransform(1, 0, 0, 1, n / 2, n / 2);
     if (this.rot) ctx.rotate((-this.rot * Math.PI) / 2);
     ctx.drawImage(v, W / 2 - side / 2, H / 2 - side / 2, side, side, -n / 2, -n / 2, n, n);
@@ -145,7 +149,7 @@ export class Vision {
     if (!this.light || Math.random() < 0.2) this.light = this.average(img.data);
     this.busy = true;
     this.sent = performance.now();
-    this.worker.postMessage({ k: "look", buf: img.data.buffer, size: 320, assist: this.assist }, [img.data.buffer]);
+    this.worker.postMessage({ k: "look", buf: img.data.buffer, size: 320, assist: this.assist, zoom: this.zoom }, [img.data.buffer]);
   }
   average(d) {
     let r = 0, g = 0, b = 0, c = 0;
@@ -153,32 +157,51 @@ export class Vision {
     return [r / c / 255, g / c / 255, b / c / 255];
   }
 
-  /** Avalia um tiro dado agora. Resolve com {zone, box} e nunca rejeita. */
-  shoot(n) {
-    const before = this.last;
+  /**
+   * Avalia um tiro dado agora. Resolve com {zone, box, m} e nunca rejeita.
+   * Na rajada, os tiros que saem enquanto um é analisado dividem a próxima
+   * análise: a resposta nunca atrasa mais que duas, por mais rápida que seja a arma.
+   */
+  shoot() {
+    if (this.queued) return this.queued.promise;
     const img = this.worker && this.grab(this.shotC);
     if (!img) return Promise.resolve({ zone: null });
-    return new Promise((ok) => {
-      const timer = setTimeout(() => { this.waiting.delete(n); ok({ zone: null, late: true }); }, 1300);
-      this.waiting.set(n, (r) => {
-        clearTimeout(timer);
-        // Borrão do movimento: vale o que a câmera viu um instante antes.
-        if (!r.box && before?.zone && performance.now() - before.at < 420) r.zone = before.zone === "head" ? "body" : before.zone;
-        ok(r);
-      });
-      this.worker.postMessage({ k: "shot", n, buf: img.data.buffer, size: 512, assist: this.assist }, [img.data.buffer]);
-    });
+    const job = { n: ++this.shotN, img, before: this.last, zoom: this.zoom, assist: this.assist };
+    job.promise = new Promise((ok) => (job.ok = ok));
+    if (this.shooting) this.queued = job;
+    else this.send(job);
+    return job.promise;
+  }
+  send(job) {
+    this.shooting = true;
+    const end = (r) => {
+      clearTimeout(timer);
+      if (!this.waiting.delete(job.n)) return;
+      const { before } = job;
+      // Borrão do movimento: vale o que a câmera viu um instante antes.
+      if (!r.box && !r.late && before?.zone && performance.now() - before.at < 420) {
+        r = { ...r, zone: before.zone === "head" ? "body" : before.zone, m: before.m };
+      }
+      job.ok(r);
+      const next = this.queued;
+      this.queued = null;
+      this.shooting = false;
+      if (next) this.send(next);
+    };
+    const timer = setTimeout(() => end({ zone: null, late: true }), 1100);
+    this.waiting.set(job.n, end);
+    const buf = job.img.data.buffer;
+    this.worker.postMessage({ k: "shot", n: job.n, buf, size: 512, assist: job.assist, zoom: job.zoom }, [buf]);
   }
 
   reply(m) {
     if (m.k === "shot" || (m.k === "error" && m.for === "shot")) {
       this.waiting.get(m.n)?.({ zone: null, box: null, ...m });
-      this.waiting.delete(m.n);
       return;
     }
     this.busy = false;
     if (m.k === "look") {
-      this.last = { box: m.box, zone: m.zone, at: performance.now() };
+      this.last = { box: m.box, zone: m.zone, m: m.m, at: performance.now() };
       this.ms = m.ms;
     }
     // Folga entre olhares: no máximo ~14 por segundo, e nunca a CPU toda.

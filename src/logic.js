@@ -10,15 +10,10 @@ export const meta = { game: "Duelo em Casa", minPlayers: 2, maxPlayers: 2 };
 
 export const RULES = {
   hp: 100,
-  mag: 17,
-  mags: 2,
   kits: 1,
-  maxMags: 5,
   maxKits: 2,
-  dmg: { head: 50, body: 25, limb: 15 },
-  fireMs: 170,
   pendMs: 1500,
-  reloadMs: 1700,
+  swapMs: 450,
   healMs: 2400,
   heal: 50,
   respawnMs: 6000,
@@ -26,6 +21,47 @@ export const RULES = {
   pickMs: 16000,
   resumeMs: 3000,
 };
+
+/**
+ * As armas. `fireMs` é o intervalo mínimo entre tiros; `holdMs`, o ritmo com o
+ * dedo no gatilho (0: um tiro por toque). `spread` multiplica a folga da mira.
+ * Dano em lista depende da distância até o alvo: [perto, médio, longe].
+ */
+export const WEAPONS = {
+  pistol: {
+    name: "Pistola", um: "uma pistola", mag: 17, mags: 2, maxMags: 5,
+    fireMs: 205, holdMs: 260, reloadMs: 1700, spread: 1,
+    dmg: { head: 50, body: 25, limb: 15 },
+  },
+  smg: {
+    name: "Submetralhadora", um: "uma submetralhadora", mag: 30, mags: 2, maxMags: 4,
+    fireMs: 110, holdMs: 110, reloadMs: 2000, spread: 1,
+    dmg: { head: 22, body: 13, limb: 8 },
+    note: "Segure para soltar a rajada. Fraca por tiro, 30 no pente.",
+  },
+  shotgun: {
+    name: "Escopeta", um: "uma escopeta", mag: 6, mags: 2, maxMags: 4,
+    fireMs: 900, holdMs: 950, reloadMs: 2600, spread: 2.2,
+    dmg: { head: [100, 60, 20], body: [80, 45, 15], limb: [50, 28, 10] },
+    note: "Devasta até uns 3 metros e perdoa a pontaria. De longe, só faz cócegas.",
+  },
+  sniper: {
+    name: "Rifle", um: "um rifle", mag: 5, mags: 2, maxMags: 4,
+    fireMs: 1400, holdMs: 0, reloadMs: 2400, spread: 0.6, zoom: 2.5,
+    dmg: { head: 100, body: 75, limb: 45 },
+    note: "Luneta que aproxima a câmera. Na cabeça elimina de uma vez, mas é lento.",
+  },
+  revolver: {
+    name: "Revólver", um: "um revólver", mag: 6, mags: 3, maxMags: 5,
+    fireMs: 430, holdMs: 0, reloadMs: 2200, spread: 1,
+    dmg: { head: 90, body: 45, limb: 28 },
+    note: "Seis tiros pesados: três no corpo eliminam. Cada um conta.",
+  },
+};
+/** As que se escolhem na sala; a pistola vai sempre junto. */
+export const MAINS = Object.keys(WEAPONS).filter((k) => k !== "pistol");
+const isGun = (k) => typeof k === "string" && Object.hasOwn(WEAPONS, k);
+const FIRE_SLACK = 120; // a rede junta tiros que saíram separados
 
 export const OPTIONS = {
   goal: [1, 3, 5, 10],
@@ -47,18 +83,19 @@ function emit(s, e) {
   s.ev.push({ n: s.evn, ...e });
 }
 
+const fullGun = (k, mags = 0) => ({ ammo: WEAPONS[k].mag, mags: Math.max(mags, WEAPONS[k].mags) });
+
 /** Zera o que vale para uma vida (nascer ou renascer). */
 function freshLife(p) {
-  Object.assign(p, {
-    hp: RULES.hp, armor: 0, ammo: RULES.mag, dead: 0, shield: 0,
-    heal: 0, reload: 0, last: 0,
-  });
-  p.mags = Math.max(p.mags ?? 0, RULES.mags);
+  Object.assign(p, { hp: RULES.hp, armor: 0, dead: 0, shield: 0, heal: 0, reload: 0, last: 0, swapAt: 0 });
+  const keys = p.all ? [...MAINS, "pistol"] : [...new Set([p.load, "pistol"])];
+  p.guns = Object.fromEntries(keys.map((k) => [k, fullGun(k, p.guns?.[k]?.mags)]));
+  p.gun = p.load;
   p.kits = Math.max(p.kits ?? 0, RULES.kits);
 }
 
 function freshMatch(p) {
-  p.mags = 0;
+  p.guns = {};
   p.kits = 0;
   freshLife(p);
   Object.assign(p, {
@@ -93,7 +130,7 @@ export function join(state, id, name, now) {
       if (s.phase === "over") s.phase = "lobby";
     }
     s.order.push(id);
-    s.players[id] = { name: "", ready: false, on: true, wins: 0 };
+    s.players[id] = { name: "", ready: false, on: true, wins: 0, load: "smg", all: false };
     freshMatch(s.players[id]);
   }
   const p = s.players[id];
@@ -131,6 +168,7 @@ export function validateAction(s, id, a, now = 0) {
   if (!a || typeof a !== "object") return no("ação inválida");
   const live = s.phase === "playing" && !s.paused;
   const alive = live && !p.dead;
+  const W = WEAPONS[p.gun], g = p.guns[p.gun];
   switch (a.k) {
     case "name":
       return cleanName(a.name) ? OK : no("nome vazio");
@@ -150,20 +188,26 @@ export function validateAction(s, id, a, now = 0) {
       if (!alive) return no("agora não");
       if (!isInt(a.n) || a.n < 0) return no("tiro inválido");
       if (p.reload || p.heal) return no("mãos ocupadas");
-      if (p.ammo < 1) return no("sem munição");
-      if (now - p.last < RULES.fireMs * 0.6) return no("rápido demais");
+      if (g.ammo < 1) return no("sem munição");
+      if (p.last - now > FIRE_SLACK || now - p.swapAt < RULES.swapMs * 0.6) return no("rápido demais");
       return a.n in p.pend ? no("tiro repetido") : OK;
     case "hit": {
       // Quem morreu com a bala no ar ainda acerta.
       if (!live) return no("agora não");
-      if (!Object.hasOwn(RULES.dmg, a.zone)) return no("zona inválida");
+      if (!Object.hasOwn(WEAPONS.pistol.dmg, a.zone)) return no("zona inválida");
+      if ("far" in a && ![0, 1, 2].includes(a.far)) return no("distância inválida");
       if (!isInt(a.n) || !Object.hasOwn(p.pend, a.n)) return no("tiro desconhecido");
-      if (now - p.pend[a.n] > RULES.pendMs) return no("tiro velho");
+      if (now - p.pend[a.n].at > RULES.pendMs) return no("tiro velho");
       return other(s, id) ? OK : no("sem adversário");
     }
     case "reload":
       if (!alive || p.reload || p.heal) return no("agora não");
-      return p.mags > 0 && p.ammo < RULES.mag ? OK : no("sem pente");
+      return g.mags > 0 && g.ammo < W.mag ? OK : no("sem pente");
+    case "swap":
+      if (!alive || p.heal) return no("agora não");
+      return isGun(a.to) && a.to !== p.gun && Object.hasOwn(p.guns, a.to) ? OK : no("você não tem essa arma");
+    case "load":
+      return isGun(a.gun) ? OK : no("arma desconhecida");
     case "heal":
       if (!alive || p.reload || p.heal) return no("agora não");
       return p.kits > 0 && p.hp < RULES.hp ? OK : no("sem kit");
@@ -195,7 +239,7 @@ function finish(s, winner) {
   emit(s, { t: "over", by: winner });
 }
 
-function damage(s, by, to, zone, now) {
+function damage(s, by, to, zone, gun, far, now) {
   const p = s.players[by];
   const q = s.players[to];
   if (q.dead) return;
@@ -203,7 +247,8 @@ function damage(s, by, to, zone, now) {
     emit(s, { t: "block", by, to });
     return;
   }
-  let d = RULES.dmg[zone];
+  let d = WEAPONS[gun].dmg[zone];
+  if (Array.isArray(d)) d = d[far];
   p.hits += 1;
   if (zone === "head") p.heads += 1;
   p.dmg += Math.min(d, q.hp + q.armor);
@@ -213,7 +258,7 @@ function damage(s, by, to, zone, now) {
   d -= soak;
   q.hp = Math.max(0, q.hp - d);
   q.heal = 0; // levar tiro interrompe o curativo
-  emit(s, { t: "hit", by, to, zone, dmg: shown, kill: q.hp === 0 });
+  emit(s, { t: "hit", by, to, zone, gun, dmg: shown, kill: q.hp === 0 });
   if (q.hp > 0) return;
   p.kills += 1;
   q.deaths += 1;
@@ -250,19 +295,29 @@ export function applyAction(state, id, a, now = 0) {
       s.phase = "lobby";
       break;
     case "shoot":
-      p.ammo -= 1;
+      p.guns[p.gun].ammo -= 1;
       p.shots += 1;
-      p.last = now;
-      for (const n of Object.keys(p.pend)) if (now - p.pend[n] > RULES.pendMs) delete p.pend[n];
-      p.pend[a.n] = now;
-      emit(s, { t: "shot", by: id });
+      p.last = Math.max(p.last, now) + WEAPONS[p.gun].fireMs * 0.85;
+      for (const n of Object.keys(p.pend)) if (now - p.pend[n].at > RULES.pendMs) delete p.pend[n];
+      p.pend[a.n] = { at: now, gun: p.gun };
+      emit(s, { t: "shot", by: id, gun: p.gun });
       break;
-    case "hit":
+    case "hit": {
+      const { gun } = p.pend[a.n];
       delete p.pend[a.n];
-      damage(s, id, other(s, id), a.zone, now);
+      damage(s, id, other(s, id), a.zone, gun, a.far ?? 1, now);
+      break;
+    }
+    case "swap":
+      Object.assign(p, { gun: a.to, reload: 0, swapAt: now, last: 0 });
+      break;
+    case "load":
+      p.load = a.gun;
+      // Antes da partida já aparece na mão; no meio dela, só na próxima vida.
+      if (s.phase === "lobby" || s.phase === "over") freshLife(p);
       break;
     case "reload":
-      p.reload = now + RULES.reloadMs;
+      p.reload = now + WEAPONS[p.gun].reloadMs;
       emit(s, { t: "reload", by: id });
       break;
     case "heal":
@@ -270,13 +325,18 @@ export function applyAction(state, id, a, now = 0) {
       emit(s, { t: "heal", by: id });
       break;
     case "take": {
-      const kind = p.pick.type;
-      if (kind === "mag") p.mags = Math.min(RULES.maxMags, p.mags + 1);
+      const { type: kind, gun } = p.pick;
+      if (kind === "mag") for (const k in p.guns) p.guns[k].mags = Math.min(WEAPONS[k].maxMags, p.guns[k].mags + 1);
+      if (kind === "gun") {
+        // A achada toma o lugar da principal até o fim desta vida.
+        p.guns = { [gun]: fullGun(gun), pistol: p.guns.pistol };
+        Object.assign(p, { gun, reload: 0, swapAt: now, last: 0 });
+      }
       if (kind === "kit") p.kits = Math.min(RULES.maxKits, p.kits + 1);
       if (kind === "vest") p.armor = 50;
       p.pick = null;
       p.nextPick = now + 9000 + rnd(s) * 9000;
-      emit(s, { t: "take", by: id, type: kind });
+      emit(s, { t: "take", by: id, type: kind, ...(gun && { gun }) });
       break;
     }
     case "pause":
@@ -330,8 +390,8 @@ export function tick(state, now) {
     const p = s.players[id];
     if (p.reload && p.reload <= now) {
       p.reload = 0;
-      p.mags -= 1;
-      p.ammo = RULES.mag;
+      p.guns[p.gun].mags -= 1;
+      p.guns[p.gun].ammo = WEAPONS[p.gun].mag;
       emit(s, { t: "reloaded", by: id });
     }
     if (p.heal && p.heal <= now) {
@@ -353,15 +413,18 @@ export function tick(state, now) {
     }
     if (p.nextPick && p.nextPick <= now && !p.pick && !p.dead) {
       const r = rnd(s);
-      const type = p.mags === 0 ? "mag" : r < 0.5 ? "mag" : r < 0.8 ? "kit" : "vest";
+      const dry = !Object.values(p.guns).some((g) => g.mags > 0);
+      const type = dry || r < 0.35 ? "mag" : r < 0.6 ? "kit" : r < 0.75 || p.all ? "vest" : "gun";
+      const others = MAINS.filter((k) => !p.guns[k]);
+      const gun = type === "gun" ? others[Math.floor(rnd(s) * others.length)] : null;
       const side = rnd(s) < 0.5 ? -1 : 1;
       p.pick = {
-        id: s.evn + 1, type,
+        id: s.evn + 1, type, ...(gun && { gun }),
         yaw: side * (50 + rnd(s) * 110), pitch: -18 + rnd(s) * 14,
         until: now + RULES.pickMs,
       };
       p.nextPick = 0;
-      emit(s, { t: "pick", by: id, type });
+      emit(s, { t: "pick", by: id, type, ...(gun && { gun }) });
     }
   }
   if (!s.sudden && s.endsAt <= now) {
@@ -402,12 +465,12 @@ export function viewFor(s, id) {
   const stats = (p) => ({
     kills: p.kills, deaths: p.deaths, shots: p.shots, hits: p.hits, heads: p.heads, dmg: p.dmg,
   });
-  const { pend: _pend, last: _last, nextPick: _next, ...mine } = me;
+  const { pend: _pend, last: _last, nextPick: _next, swapAt: _swap, ...mine } = me;
   return {
     phase: s.phase, opts: s.opts, startsAt: s.startsAt, endsAt: s.endsAt, sudden: s.sudden,
     paused: s.paused ? { by: who(s.paused.by), why: s.paused.why, at: s.paused.at } : null,
     resumeAt: s.resumeAt, winner: who(s.winner), draw: s.draw, host: s.order[0] === id,
-    me: { ...mine, ...stats(me) },
+    me: { ...mine, ...me.guns[me.gun], ...stats(me) },
     foe: foe && {
       name: foe.name, ready: foe.ready, on: foe.on, wins: foe.wins, kills: foe.kills,
       dead: foe.dead, shield: foe.shield, ...(over ? stats(foe) : {}),

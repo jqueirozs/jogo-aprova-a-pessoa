@@ -63,12 +63,14 @@ export class OnlineNet {
 
 /** Treino: as mesmas regras, contra um drone que flutua pela sala. */
 export class LocalNet {
-  constructor(name, on) {
+  constructor(name, load, on) {
     this.on = on;
     this.local = true;
     this.s = logic.create((Math.random() * 2 ** 32) >>> 0);
     this.s = logic.join(this.s, "me", name, Date.now());
     this.s = logic.join(this.s, "bot", "Drone", Date.now());
+    Object.assign(this.s.players.me, { all: true, load }); // o treino é também o arsenal
+    this.s.players.bot.load = "pistol";
     this.s.opts = { goal: 5, time: 5, hide: 5, bet: "" };
     this.next = 0;
     this.n = 0;
@@ -101,7 +103,7 @@ export class LocalNet {
     if (now < this.next) return;
     this.next = now + 2600 + Math.random() * 2600;
     this.aiming = false;
-    b.ammo = 17;
+    b.guns.pistol.ammo = 17;
     const n = this.n++;
     this.act("bot", { k: "shoot", n });
     if (Math.random() < 0.5) this.act("bot", { k: "hit", n, zone: Math.random() < 0.6 ? "limb" : "body" });

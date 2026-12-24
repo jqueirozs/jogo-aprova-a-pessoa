@@ -66,19 +66,66 @@ function tone(t, { f = 440, to, type = "sine", a = 0.002, peak = 0.3, d = 0.15, 
 }
 const click = (t, f, p) => { noise(t, { f, q: 2.5, peak: p, d: 0.035 }); tone(t, { f: f * 0.4, type: "square", peak: p * 0.16, d: 0.025 }); };
 
-const S = {
-  shot(t) {
+const rack = (t) => { noise(t, { f: 1100, to: 600, q: 1, peak: 0.3, d: 0.1 }); click(t + 0.08, 1000, 0.75); noise(t + 0.17, { f: 700, to: 1500, q: 1, peak: 0.3, d: 0.09 }); click(t + 0.26, 1500, 0.8); };
+const bolt = (t) => { click(t, 2400, 0.4); noise(t + 0.08, { f: 1800, to: 900, q: 1.2, peak: 0.16, d: 0.12 }); click(t + 0.22, 1700, 0.45); noise(t + 0.3, { f: 900, to: 1900, q: 1.2, peak: 0.16, d: 0.1 }); click(t + 0.42, 1300, 0.6); };
+const SHOTS = {
+  pistol(t) {
     noise(t, { f: 5200, type: "highpass", q: 0.4, peak: 0.85, d: 0.05, rev: 0.5 });
     noise(t, { f: 1900, to: 260, q: 0.5, peak: 1.3, d: 0.2, rev: 0.7 });
     tone(t, { f: 190, to: 42, peak: 1.1, d: 0.17 });
     click(t + 0.075, 2600, 0.16);
   },
-  far(t) {
-    noise(t, { f: 900, to: 170, type: "lowpass", peak: 0.55, d: 0.28, rev: 1 });
-    tone(t, { f: 120, to: 45, peak: 0.45, d: 0.2 });
+  smg(t) {
+    noise(t, { f: 5800, type: "highpass", q: 0.4, peak: 0.55, d: 0.03, rev: 0.25 });
+    noise(t, { f: 2300 + Math.random() * 300, to: 480, q: 0.6, peak: 0.95, d: 0.09, rev: 0.3 });
+    tone(t, { f: 230, to: 70, peak: 0.75, d: 0.08 });
   },
+  shotgun(t) {
+    noise(t, { f: 3800, type: "highpass", q: 0.4, peak: 0.9, d: 0.08, rev: 0.6 });
+    noise(t, { f: 1300, to: 120, type: "lowpass", q: 0.5, peak: 1.8, d: 0.42, rev: 0.9 });
+    tone(t, { f: 130, to: 30, peak: 1.4, d: 0.34 });
+    rack(t + 0.27);
+  },
+  sniper(t) {
+    noise(t, { f: 7000, type: "highpass", q: 0.3, peak: 1.1, d: 0.045, rev: 1 });
+    noise(t + 0.005, { f: 2600, to: 180, q: 0.4, peak: 1.6, d: 0.38, rev: 1.3 });
+    tone(t, { f: 240, to: 34, peak: 1.3, d: 0.3 });
+    bolt(t + 0.42);
+  },
+  revolver(t) {
+    noise(t, { f: 4600, type: "highpass", q: 0.4, peak: 1, d: 0.06, rev: 0.7 });
+    noise(t, { f: 1600, to: 170, q: 0.45, peak: 1.6, d: 0.32, rev: 0.95 });
+    tone(t, { f: 165, to: 34, peak: 1.35, d: 0.27 });
+  },
+};
+const S = {
+  shot(t, gun) { SHOTS[gun](t); },
+  far(t, gun) {
+    const [f, d, p] = { pistol: [900, 0.28, 0.55], smg: [1100, 0.14, 0.4], shotgun: [600, 0.5, 0.8], sniper: [1300, 0.7, 0.75], revolver: [750, 0.4, 0.7] }[gun];
+    noise(t, { f, to: 170, type: "lowpass", peak: p, d, rev: 1 });
+    tone(t, { f: f / 7.5, to: 40, peak: p * 0.8, d: d * 0.7 });
+  },
+  swap(t) { noise(t, { f: 700, to: 1900, q: 0.8, peak: 0.14, d: 0.12 }); click(t + 0.14, 1500, 0.4); click(t + 0.24, 2300, 0.3); },
+  scope(t) { noise(t, { f: 1800, to: 3200, q: 1.4, peak: 0.12, d: 0.07 }); click(t + 0.05, 3400, 0.16); },
   dry(t) { click(t, 3200, 0.4); },
-  reload(t) {
+  reload(t, gun) {
+    if (gun === "shotgun") {
+      for (const x of [0.55, 1.12, 1.7]) { noise(t + x, { f: 1500, to: 700, q: 1, peak: 0.16, d: 0.09 }); click(t + x + 0.1, 1300, 0.55); }
+      return rack(t + 2.25);
+    }
+    if (gun === "revolver") {
+      click(t + 0.2, 2100, 0.45);
+      for (let i = 0; i < 6; i++) tone(t + 0.42 + i * 0.045, { f: 3300 + i * 170, type: "triangle", peak: 0.09, d: 0.1 });
+      click(t + 1.42, 1300, 0.6); click(t + 1.76, 2000, 0.7);
+      for (let i = 0; i < 5; i++) click(t + 1.86 + i * 0.05, 2800, 0.14);
+      return;
+    }
+    if (gun !== "pistol") {
+      click(t + 0.25, 1500, 0.45);
+      noise(t + 1.3, { f: 2200, to: 800, q: 1, peak: 0.16, d: 0.12 });
+      click(t + 1.42, 1100, 0.7);
+      return gun === "sniper" ? bolt(t + 2) : (click(t + 1.75, 2200, 0.45), click(t + 1.88, 1700, 0.7));
+    }
     click(t + 0.2, 1700, 0.45);
     noise(t + 0.24, { f: 900, to: 2200, q: 1, peak: 0.12, d: 0.14 });
     noise(t + 1.0, { f: 2400, to: 800, q: 1, peak: 0.16, d: 0.12 });
@@ -105,7 +152,7 @@ const S = {
   lose(t) { [440, 415, 370, 277].forEach((f, i) => tone(t + i * 0.22, { f, type: "triangle", peak: 0.32, d: i === 3 ? 1.1 : 0.28, rev: 0.5 })); },
   tap(t) { click(t, 2000, 0.12); },
 };
-export function play(name) {
+export function play(name, gun) {
   if (!ctx || muted || ctx.state !== "running") return;
-  S[name](ctx.currentTime + 0.001);
+  S[name](ctx.currentTime + 0.001, gun);
 }
