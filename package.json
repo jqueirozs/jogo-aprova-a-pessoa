@@ -1,0 +1,10 @@
+{
+  "name": "duelo-em-casa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node server.js", "test": "vitest run" },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": { "vitest": "^5.1.2" }
+}

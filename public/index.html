@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Duelo em Casa</title>
+<meta name="description" content="Laser tag para dois com a câmera do celular. A sala vira a arena.">
+<meta property="og:title" content="Duelo em Casa">
+<meta property="og:description" content="Laser tag para dois com a câmera do celular. Abra o link, pegue o celular e se esconda.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="__PUBLIC_URL__/cover.jpg">
+<meta name="theme-color" content="#0c0a2b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/bc-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+</head>
+<body data-screen="home">
+
+<!-- ícones -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-bullet" viewBox="0 0 24 24"><path d="M3 9.2h11.2c3.4 0 5.8 1.3 7.3 2.8-1.5 1.5-3.9 2.8-7.3 2.8H3zM5.6 9.2v5.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.3-5.2M17.2 2.8v4.4h-4.4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-heal" viewBox="0 0 24 24"><path d="M9.3 4h5.4v5.3H20v5.4h-5.3V20H9.3v-5.3H4V9.3h5.3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="i-mag" viewBox="0 0 24 24"><path d="M7 3h8l3 16H9.5zM8 7h8.6M8.8 11h8.6M9.4 15h8.6M8.6 22H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-vest" viewBox="0 0 24 24"><path d="M5 3h4c.4 2.6 1.4 4 3 4s2.600-1.400 3-4h4l1 9-1.500 9h-13L4 12zM8 12h8M8 16h8" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-turn" viewBox="0 0 48 48"><rect x="6" y="17" width="36" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 10c5-5 15-5 20 0m1-6v7h-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-snd" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9c1.700 1.700 1.700 4.300 0 6M18 6.500c3 3 3 8 0 11" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<video id="cam" playsinline muted autoplay></video>
+
+<!-- ───────── início ───────── -->
+<main id="home" class="page">
+  <div class="art" id="art"></div>
+  <div class="col">
+    <h1>Duelo em Casa</h1>
+    <p class="lead">Laser tag para dois com a câmera do celular. Mire na pessoa de verdade, atire e corra.</p>
+    <form id="fHome">
+      <label for="name">Seu nome</label>
+      <input id="name" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Como vai aparecer na tela">
+      <button class="big" id="bCreate" type="submit">Criar duelo</button>
+    </form>
+    <form id="fJoin" class="join">
+      <label for="code">Já tem um código?</label>
+      <div><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="ABCDE"><button class="alt" type="submit">Entrar</button></div>
+    </form>
+    <button class="link" id="bTrain" type="button">Treinar sozinho contra um drone</button>
+    <p class="note" id="homeNote" role="status"></p>
+  </div>
+</main>
+
+<!-- ───────── sala ───────── -->
+<main id="room" class="page">
+  <header>
+    <button class="link" id="bLeave" type="button">Sair</button>
+    <button class="ico" id="bSound" type="button" aria-label="Som"><svg><use href="#i-snd"/></svg></button>
+  </header>
+  <section class="invite" id="invite">
+    <div id="qr" aria-hidden="true"></div>
+    <div>
+      <p>Chame o outro celular</p>
+      <strong id="roomCode">·····</strong>
+      <button class="alt" id="bShare" type="button">Enviar o link</button>
+    </div>
+  </section>
+  <section class="versus">
+    <div class="p me"><b id="meName"></b><span id="meState"></span></div>
+    <i id="score"></i>
+    <div class="p foe"><b id="foeName"></b><span id="foeState"></span></div>
+  </section>
+  <section class="opts">
+    <fieldset><legend>Vence quem eliminar</legend><div class="seg" id="oGoal"></div></fieldset>
+    <fieldset><legend>Tempo de partida</legend><div class="seg" id="oTime"></div></fieldset>
+    <fieldset><legend>Tempo para se esconder</legend><div class="seg" id="oHide"></div></fieldset>
+    <fieldset><legend>Sua mira</legend><div class="seg" id="oAim"></div><small id="aimNote"></small></fieldset>
+    <fieldset class="wide"><legend>Quem perder…</legend><div class="chips" id="oBet"></div>
+      <input id="bet" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="ou escrevam o castigo de vocês" aria-label="Castigo de quem perder"></fieldset>
+  </section>
+  <footer>
+    <p class="note" id="roomNote" role="status"></p>
+    <button class="big" id="bReady" type="button">Estou pronto</button>
+    <p class="fine">Tirem do chão o que derruba e não corram na escada. A imagem da câmera não sai do celular.</p>
+  </footer>
+</main>
+
+<!-- ───────── jogo ───────── -->
+<div id="stage" aria-hidden="true">
+  <canvas id="gl"></canvas>
+  <div id="hurt"></div><div id="low"></div>
+  <div id="hud">
+    <div id="fireZone"></div>
+    <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="marker"><i></i><i></i></div>
+    <div id="nums"></div>
+    <div id="tl"><button id="bPause" aria-label="Pausar"><svg><use href="#i-pause"/></svg></button><span id="clock">5:00</span></div>
+    <div id="tc"><span id="sMe">0</span><i></i><span id="sFoe">0</span></div>
+    <div id="toast"></div>
+    <div id="hp"><span id="hpN">100</span><div><u id="hpA"></u><u id="hpB"></u></div></div>
+    <button id="bHeal" class="rnd" aria-label="Usar kit médico"><svg><use href="#i-heal"/></svg><em id="kits">1</em></button>
+    <div id="ammo"><span id="ammoN">17</span><small id="mags"></small><div id="ticks"></div></div>
+    <button id="bReload" class="rnd" aria-label="Recarregar"><svg><use href="#i-reload"/></svg></button>
+    <button id="bFire" class="rnd" aria-label="Atirar"><svg><use href="#i-bullet"/></svg></button>
+    <button id="ptr" aria-label="Item por perto"><s></s><svg><use id="ptrI" href="#i-mag"/></svg></button>
+    <svg id="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/></svg>
+  </div>
+  <div id="call"><b></b><span></span></div>
+  <div id="dead"><div class="card"><span>eliminado por</span><b id="killer"></b></div><p><b id="respawn">6</b> Corra e se esconda</p></div>
+  <div id="turn"><svg><use href="#i-turn"/></svg><b>Deite o celular</b></div>
+  <div id="pause"><div>
+    <h2 id="pTitle">Pausado</h2><p id="pText"></p>
+    <button class="big" id="bResume" type="button">Continuar</button>
+    <button class="link" id="bQuit" type="button">Desistir da partida</button>
+  </div></div>
+  <div id="over">
+    <h2 id="oTitle">Vitória</h2>
+    <p id="oSub"></p>
+    <div class="tiles"><div class="t me"><b id="oMe">0</b><span id="oMeN"></span></div><div class="t foe"><b id="oFoe">0</b><span id="oFoeN"></span></div></div>
+    <table id="oStats"></table>
+    <p id="oBetTxt"></p>
+    <div class="acts"><button class="alt" id="bBack" type="button">Voltar à sala</button><button class="big" id="bAgain" type="button">Revanche</button></div>
+  </div>
+</div>
+
+<!-- ───────── preparo ───────── -->
+<div id="prep"><div><h2 id="prT">Preparando a mira</h2><p id="prP"></p><div class="bar"><u id="prB"></u></div><button class="big" id="prOk" type="button">Tentar de novo</button><button class="link" id="prNo" type="button">Voltar</button></div></div>
+<div id="tip" role="status"></div>
+
+<noscript>O jogo precisa de JavaScript.</noscript>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
