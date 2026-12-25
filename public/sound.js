@@ -152,6 +152,61 @@ const S = {
   lose(t) { [440, 415, 370, 277].forEach((f, i) => tone(t + i * 0.22, { f, type: "triangle", peak: 0.32, d: i === 3 ? 1.1 : 0.28, rev: 0.5 })); },
   tap(t) { click(t, 2000, 0.12); },
 };
+/** Voz de zumbi: duas serras passando por uma garganta (dois formantes). */
+function voice(t, { f = 85, to = 60, d = 1.1, peak = 0.5, a = 0.12, f1 = 520, f2 = 1150, rough = 26 }) {
+  const g = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+  env(g, t, a, peak, d);
+  lfo.frequency.value = rough; lfo.type = "square"; lg.gain.value = f * 0.12;
+  lfo.connect(lg);
+  for (const q of [1, 1.007]) {
+    const o = ctx.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(f * q, t);
+    o.frequency.linearRampToValueAtTime(f * 1.25 * q, t + d * 0.35);
+    o.frequency.exponentialRampToValueAtTime(to * q, t + a + d);
+    lg.connect(o.frequency);
+    for (const [ff, k] of [[f1, 1], [f2, 0.55], [2600, 0.12]]) {
+      const b = ctx.createBiquadFilter(), bg = ctx.createGain();
+      b.type = "bandpass"; b.Q.value = 5; bg.gain.value = k;
+      b.frequency.setValueAtTime(ff * 0.8, t); b.frequency.linearRampToValueAtTime(ff * 1.2, t + d * 0.4); b.frequency.linearRampToValueAtTime(ff * 0.7, t + a + d);
+      o.connect(b).connect(bg).connect(g);
+    }
+    o.start(t); o.stop(t + a + d + 0.1);
+  }
+  g.connect(out);
+  lfo.start(t); lfo.stop(t + a + d + 0.1);
+  noise(t, { f: 900, to: 500, q: 0.8, a, peak: peak * 0.22, d });
+}
+const rand = (a, b) => a + Math.random() * (b - a);
+Object.assign(S, {
+  groan(t) { voice(t, { f: rand(70, 100), to: rand(48, 62), d: rand(0.9, 1.6), peak: 0.9, f1: rand(420, 620), f2: rand(950, 1300) }); },
+  growl(t) { voice(t, { f: rand(120, 160), to: 90, d: rand(0.45, 0.7), peak: 0.9, a: 0.04, f1: 700, f2: 1600, rough: 38 }); },
+  roar(t) { voice(t, { f: 62, to: 34, d: 2.1, peak: 1.4, a: 0.2, f1: 380, f2: 820, rough: 19 }); tone(t, { f: 58, to: 30, peak: 0.7, a: 0.2, d: 1.8 }); },
+  skitter(t) { let q = t; for (let i = 0; i < 13; i++) { q += rand(0.018, 0.045); noise(q, { f: rand(3200, 6500), q: 5, peak: rand(0.18, 0.42), d: 0.012 }); } },
+  hiss(t) { noise(t, { f: 6500, to: 3800, type: "highpass", q: 0.6, a: 0.05, peak: 0.42, d: 0.4 }); let q = t; for (let i = 0; i < 9; i++) { q += 0.035; tone(q, { f: rand(1700, 2300), type: "square", peak: 0.05, d: 0.018 }); } },
+  spit(t) { noise(t, { f: 700, to: 2600, q: 1.4, a: 0.02, peak: 0.7, d: 0.16 }); noise(t + 0.12, { f: 1800, to: 500, q: 1, peak: 0.4, d: 0.2 }); },
+  splat(t) { noise(t, { f: 520, to: 130, type: "lowpass", q: 1, peak: 1.2, d: 0.16 }); for (let i = 0; i < 4; i++) noise(t + 0.03 + i * 0.035, { f: rand(500, 1500), q: 3, peak: 0.35, d: 0.03 }); },
+  crunch(t) { for (let i = 0; i < 7; i++) noise(t + i * 0.016, { f: rand(1500, 4200), q: 2, peak: 0.6, d: 0.02 }); noise(t + 0.05, { f: 600, to: 180, type: "lowpass", peak: 0.8, d: 0.14 }); },
+  pop(t) { tone(t, { f: 180, to: 60, peak: 0.8, d: 0.09 }); noise(t, { f: 1500, to: 300, type: "lowpass", peak: 1.5, d: 0.2 }); for (let i = 0; i < 6; i++) noise(t + 0.06 + i * 0.05, { f: rand(700, 2000), q: 3, peak: 0.25, d: 0.03 }); },
+  bite(t) { noise(t, { f: 900, to: 260, q: 0.8, peak: 1.1, d: 0.1 }); click(t + 0.05, 1500, 0.7); },
+  dig(t) { for (let i = 0; i < 6; i++) noise(t + i * rand(0.1, 0.17), { f: rand(260, 700), type: "lowpass", peak: 0.8, d: 0.12 }); },
+  scan(t) { tone(t, { f: 1500, to: 2300, peak: 0.07, d: 0.09 }); },
+  wave(t) { for (const [i, f] of [98, 104, 146].entries()) tone(t, { f, to: f * 0.985, type: "sawtooth", peak: 0.16, a: 0.12 + i * 0.03, d: 1.5, rev: 0.8 }); tone(t, { f: 49, peak: 0.6, a: 0.02, d: 0.9 }); },
+  clear(t) { [392, 494, 587, 784].forEach((f, i) => tone(t + i * 0.09, { f, type: "triangle", peak: 0.26, d: 0.35, rev: 0.6 })); },
+  perk(t) { [660, 990, 1320].forEach((f, i) => tone(t + i * 0.06, { f, type: "triangle", peak: 0.28, d: 0.22, rev: 0.4 })); },
+});
+/** Som vindo de um lugar: `side` é o ângulo à direita (rad), `dist` em metros. */
+export function playAt(name, side, dist) {
+  if (!ctx || muted || ctx.state !== "running") return;
+  const g = ctx.createGain(), f = ctx.createBiquadFilter(), p = ctx.createStereoPanner?.(), main = out;
+  g.gain.value = Math.min(1, 1.5 / Math.max(0.8, dist));
+  f.type = "lowpass";
+  f.frequency.value = Math.cos(side) < -0.2 ? 1500 : 9000; // o que está atrás soa abafado
+  if (p) { p.pan.value = Math.sin(side) * 0.85; g.connect(f).connect(p).connect(main); } else g.connect(f).connect(main);
+  out = g;
+  try { S[name](ctx.currentTime + 0.001); } finally { out = main; }
+  setTimeout(() => g.disconnect(), 4000);
+}
 export function play(name, gun) {
   if (!ctx || muted || ctx.state !== "running") return;
   S[name](ctx.currentTime + 0.001, gun);

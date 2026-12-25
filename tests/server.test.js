@@ -29,6 +29,11 @@ it("serve a página, as regras e os modelos; nada fora de public", async () => {
   const get = (p) => fetch(`http://${base}${p}`);
   expect((await get("/?sala=ABCD")).headers.get("content-type")).toContain("text/html");
   expect((await get("/logic.js")).status).toBe(200);
+  const horde = await get("/horde.js");
+  expect(horde.status).toBe(200);
+  expect(horde.headers.get("cross-origin-embedder-policy")).toBe("require-corp");
+  const model = await fetch(`http://${base}/models/depth.onnx`, { method: "HEAD" }); // já vem comprimido
+  expect(model.headers.get("content-encoding")).toBeNull();
   expect((await get("/vendor/mp/vision_wasm_internal.wasm")).headers.get("content-type")).toBe("application/wasm");
   for (const p of ["/server.js", "/..%2fpackage.json", "/%2e%2e/package.json"]) expect((await get(p)).status).toBe(404);
 });

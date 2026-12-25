@@ -40,7 +40,7 @@ async function loadFiles() {
     let body = await readFile(path);
     if (url === "/index.html") body = Buffer.from(body.toString().replaceAll("__PUBLIC_URL__", PUBLIC_URL));
     const ext = extname(path);
-    const zip = [".jpg", ".woff2"].includes(ext) ? null : await promisify(gzip)(body);
+    const zip = [".jpg", ".woff2", ".onnx"].includes(ext) ? null : await promisify(gzip)(body);
     const fixed = /^\/(vendor|models|fonts)\//.test(url);
     files.set(url, { body, zip, type: TYPES[ext] ?? "application/octet-stream", cache: fixed ? "public, max-age=2592000" : "no-cache" });
   };
@@ -50,7 +50,8 @@ async function loadFiles() {
     const path = join(e.parentPath, e.name);
     return add("/" + path.slice(dir.length + 1).split(sep).join("/"), path);
   }));
-  await add("/logic.js", join(root, "src/logic.js")); // o treino usa as mesmas regras
+  // As mesmas regras rodam no celular quando se joga sozinho.
+  for (const f of ["logic", "horde"]) await add(`/${f}.js`, join(root, `src/${f}.js`));
   files.set("/", files.get("/index.html"));
   return files;
 }
@@ -66,6 +67,8 @@ function serve(files, req, res) {
   res.writeHead(200, {
     "Content-Type": f.type, "Content-Length": body.length, "Cache-Control": f.cache,
     "X-Content-Type-Options": "nosniff", "Permissions-Policy": "camera=(self), microphone=()",
+    // Página isolada: é o que libera várias linhas de execução para medir o cômodo.
+    "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp",
     Vary: "Accept-Encoding", ...(zip && { "Content-Encoding": "gzip" }),
   });
   res.end(req.method === "HEAD" ? undefined : body);

@@ -156,7 +156,7 @@ function meshes(buf) {
   return out;
 }
 
-const FOV = 48; // vertical, da câmera do mundo
+const FOV = 48; // vertical, da câmera do mundo, enquanto ninguém mede a lente
 const OFF = { pistol: [0, 0, 0], smg: [0.6, -0.5, 0], shotgun: [1.4, -1.5, 0], sniper: [1.6, -1.7, 0], revolver: [0, 0, 0] };
 
 export class Scene {
@@ -175,7 +175,7 @@ export class Scene {
     this.key = new THREE.DirectionalLight(0xffffff, 1.5);
     this.key.position.set(-6, 14, 8);
     this.view.add(this.key);
-    const wk = new THREE.DirectionalLight(0xffffff, 1.6);
+    const wk = (this.wk = new THREE.DirectionalLight(0xffffff, 1.6));
     wk.position.set(-2, 5, 3);
     this.world.add(wk);
     this.look = new THREE.Quaternion();
@@ -183,7 +183,7 @@ export class Scene {
     this.sway = { x: 0, y: 0 };
     this.t = 0;
     this.kick = 0; this.kickV = 0; this.slideT = 9; this.flash = 0;
-    this.anim = null; this.zoom = 1;
+    this.anim = null; this.zoom = 1; this.fov = FOV; this.maxRatio = 2;
     this.lower = 1; this.lowerTo = 1; this.empty = false;
     this.decals = []; this.shells = [];
     this.light = new THREE.Color(1, 1, 1);
@@ -272,8 +272,15 @@ export class Scene {
   /** Luneta: 1 é a visão normal. */
   setZoom(z) {
     this.zoom = z;
-    this.cam.fov = (2 * Math.atan(Math.tan((FOV * DEG) / 2) / z)) / DEG;
+    this.cam.fov = (2 * Math.atan(Math.tan((this.fov * DEG) / 2) / z)) / DEG;
     this.cam.updateProjectionMatrix();
+  }
+
+  /** A abertura vertical da câmera de verdade: o que é desenhado fica do tamanho certo. */
+  setLens(fov = FOV) {
+    if (Math.abs(fov - this.fov) < 0.05) return;
+    this.fov = fov;
+    this.setZoom(this.zoom);
   }
 
   buildItems() {
@@ -358,7 +365,7 @@ export class Scene {
   }
 
   resize(w, h) {
-    this.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxRatio));
     this.r.setSize(w, h, false);
     for (const c of [this.cam, this.vcam]) { c.aspect = w / h; c.updateProjectionMatrix(); }
     this.aspect = w / h;
@@ -461,9 +468,10 @@ export class Scene {
     return { x: (p.x + 1) / 2, y: (1 - p.y) / 2, ang, front: local.z < 0, side: Math.atan2(local.x, -local.z), up: local.y };
   }
 
-  showItem(type, yaw, pitch) {
+  /** @param at ponto no mundo; sem ele, flutua a 2,4 m na direção dada */
+  showItem(type, yaw, pitch, at) {
     for (const k in this.items) this.items[k].visible = k === type;
-    this.item.position.copy(this.dirOf(yaw, pitch, 2.4));
+    this.item.position.copy(at ?? this.dirOf(yaw, pitch, 2.4));
     this.item.visible = true;
     this.item.born = this.t;
   }

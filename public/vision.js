@@ -138,6 +138,37 @@ export class Vision {
     return ctx.getImageData(0, 0, n, n);
   }
 
+  /**
+   * A imagem inteira da câmera, em pé e deitada, para medir o cômodo. Vai de
+   * ponta a ponta no lado comprido; em cima e embaixo sobra ou falta um pouco.
+   */
+  wide(ctx) {
+    const v = this.video, { width: w, height: h } = ctx.canvas, W = v.videoWidth, H = v.videoHeight;
+    if (!W || v.readyState < 2) return null;
+    // Com a rotação travada, a imagem deitada chega em pé no quadro.
+    const k = w / (this.rot ? H : W);
+    ctx.setTransform(1, 0, 0, 1, w / 2, h / 2);
+    if (this.rot) ctx.rotate((-this.rot * Math.PI) / 2);
+    ctx.drawImage(v, (-W * k) / 2, (-H * k) / 2, W * k, H * k);
+    return ctx.getImageData(0, 0, w, h);
+  }
+  /** Tangente de meia abertura vertical do que aparece na tela, dada a do lado comprido. */
+  tanUp(tan) {
+    const { videoWidth: W, videoHeight: H } = this.video, [sw, sh] = this.size;
+    if (!W) return null;
+    const scale = Math.max(sw / W, sh / H), up = (this.rot ? sw : sh) / scale;
+    return (tan * up) / Math.max(W, H);
+  }
+  /** Devolve a memória do detector: a horda precisa dela para medir o cômodo. */
+  unload() {
+    if (!this.worker) return;
+    this.worker.terminate?.();
+    this.worker = this.loading = null;
+    this.busy = this.shooting = false;
+    this.queued = null;
+    this.progress = 0;
+  }
+
   run(on) {
     this.running = on;
     if (on) this.next();

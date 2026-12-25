@@ -155,7 +155,7 @@ body[data-screen=game] #stage{display:block}
 #hp.bad u:first-child{background:var(--red)}
 #ammo{position:absolute;right:var(--r);top:var(--t);bottom:calc(var(--b) + 6px);width:70px;text-align:right}
 #ammo span{font-size:34px;line-height:32px}
-#ammo small{color:#fff;font-size:19px;margin-left:5px}
+#ammo small{color:#fff;font-size:19px;margin-left:5px;white-space:nowrap}
 #ticks{position:absolute;right:0;top:42px;bottom:0;width:14px;display:flex;flex-direction:column;gap:2.5px}
 #ticks u{flex:1;background:#fff;box-shadow:0 0 2px #0008}
 #ticks u.no{background:#0006;box-shadow:none}
@@ -231,6 +231,64 @@ body[data-screen=game] #stage{display:block}
 #oBetTxt{color:var(--sun);font-weight:600;font-size:19px;margin-top:6px}
 .acts{align-self:end;display:flex;gap:12px;align-items:center;padding-top:8px}
 .acts .big{width:240px;min-height:54px}
+
+/* ── hordas ── */
+.undead{display:grid;gap:3px;text-align:left;padding:13px 20px 14px;margin-top:4px;background:#b6ff3c;color:#0d1404;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)}
+.undead:active{background:#d0ff7e}
+.undead b{font:800 italic 29px/1 BC,sans-serif}
+.undead span{font-weight:600;font-size:15px}
+#gloom,#radar,#threat,#combo,#boss,#claw,#goo,#from{display:none;pointer-events:none}
+.horde #gloom,.horde #radar,.horde #threat,.horde #combo,.horde #claw,.horde #goo,.horde #from{display:block}
+#gloom{position:absolute;inset:0;background:radial-gradient(ellipse 62% 78% at 50% 50%,#050d1000 25%,#040b0fa8 78%,#02070ade),linear-gradient(#0a1f1838,#0a1f1838);transition:opacity .16s}
+#gloom.lit{opacity:.25;transition:none}
+#claw{position:absolute;inset:0;width:100%;height:100%;opacity:0;fill:#8d000d}
+#goo{position:absolute;inset:-10%;opacity:0;background:radial-gradient(circle at 34% 40%,#a4e82e 0 9%,#5f9d10e0 13%,#0000 14.5%),radial-gradient(circle at 62% 58%,#a4e82e 0 12%,#5f9d10e0 16%,#0000 17.5%),radial-gradient(circle at 52% 30%,#a4e82e 0 5%,#5f9d10e0 7%,#0000 8%),radial-gradient(circle at 43% 70%,#a4e82e 0 4%,#5f9d10e0 6%,#0000 7%),radial-gradient(circle at 74% 34%,#a4e82e 0 3%,#5f9d10e0 5%,#0000 6%)}
+#from{position:absolute;left:50%;top:50%;width:300px;height:300px;margin:-150px;opacity:0;border-radius:50%;border:15px solid #0000;border-top-color:#ff2438;filter:drop-shadow(0 0 5px #000a)}
+#radar{position:absolute;left:calc(var(--l) + 42px);top:calc(var(--t) + 56px);width:104px;height:104px}
+#threat i{position:absolute;margin:-13px;border:13px solid #0000;border-bottom:20px solid #ff2f4e;border-top:0;opacity:0;filter:drop-shadow(0 0 3px #000)}
+#combo{position:absolute;left:0;right:0;top:27%;text-align:center;opacity:0;color:var(--sun);font:800 italic 30px/1 BC,sans-serif;text-shadow:0 0 6px #000,0 2px 2px #000a}
+#boss.on{display:block;position:absolute;left:50%;top:calc(var(--t) + 44px);width:250px;margin-left:-125px;text-align:center}
+#boss span{font-size:19px;line-height:22px}
+#boss div{height:8px;background:#0009}
+#boss u{display:block;height:100%;background:var(--red);transition:width .15s}
+.horde #boss.on~#toast{top:calc(var(--t) + 84px)}
+.horde #tc span{min-width:44px;padding:0 13px}
+.horde #dead p,.horde #deadGuns{display:none}
+#scan,#perks{position:absolute;inset:0;display:none}
+#scan.on{display:block}
+#scan .say{position:absolute;left:var(--l);top:var(--t);width:min(48%,430px);text-shadow:0 0 6px #000,0 1px 2px #000}
+#scan h2{font-size:34px;line-height:.95}
+#scan p{font-size:17px;font-weight:600;margin-top:6px}
+#scan .map{position:absolute;right:var(--r);top:var(--t);width:min(165px,42%);aspect-ratio:1}
+#scan canvas{width:100%;height:100%}
+#scan.blind .map{visibility:hidden}
+#scan .map b{position:absolute;right:100%;top:0;margin-right:6px;font:800 italic 32px/1 BC,sans-serif;text-shadow:0 0 6px #000}
+#scan .guns{position:absolute;left:var(--l);bottom:var(--b);grid-template-columns:repeat(4,106px);gap:6px}
+#scan .guns button{min-height:58px;background:#0d0b18c9;font-size:13px;padding:5px 3px}
+#scan .guns button[aria-pressed=true]{background:#fff}
+#scan .guns svg{width:56px;height:24px}
+#scan .big{position:absolute;right:var(--r);bottom:var(--b);width:190px;background:#b6ff3c;color:#0d1404}
+#scan .big:disabled{background:#0d0b18c9;color:#ffffff80}
+#scan .big.ripe{animation:ripe .8s infinite alternate}
+#scan{container-type:size}
+@container (max-width:720px){#scan .guns{grid-template-columns:repeat(4,72px)}#scan .guns button{font-size:0;gap:0}}
+@keyframes ripe{to{background:#fff}}
+#scan .link{position:absolute;right:calc(var(--r) + min(165px,42%) + 8px);top:calc(var(--t) + 34px);color:#fff;text-shadow:0 0 5px #000}
+#perks.on{display:grid;place-content:center;justify-items:center;gap:16px;background:#050b06b8}
+#perks h2{font-size:40px;line-height:1}
+#perkL{display:grid;grid-template-columns:repeat(3,min(214px,28%));gap:12px;justify-content:center;width:100%}
+#perks.on{grid-template-columns:100%}
+#perkL button{min-height:138px;padding:14px 16px;background:#132010f2;border-bottom:5px solid #b6ff3c;text-align:left;display:grid;gap:6px;align-content:start}
+#perkL button:active{background:#b6ff3c;color:#0d1404}
+#perkL b{font:800 italic 26px/1 BC,sans-serif}
+#perkL span{font-size:15px;line-height:1.3;font-weight:600}
+#perkL i{display:flex;gap:4px;margin-top:2px}
+#perkL s{width:18px;height:5px;background:#ffffff38}#perkL s.has{background:#b6ff3c}
+#over.solo{background:linear-gradient(160deg,#28430a,#0a0f06 62%)}
+#over.solo .t.me.win{background:#b6ff3c;color:#0d1404}
+#over.solo #oStats th{text-align:right;padding-right:14px}
+#over.solo #oStats td{width:64px}
+#stage.rot #scan .map{width:min(165px,42vw)}
 
 #prep{position:fixed;inset:0;z-index:9;display:none;place-items:center;background:#0c0a2bf5;padding:24px}
 #prep.on{display:grid}

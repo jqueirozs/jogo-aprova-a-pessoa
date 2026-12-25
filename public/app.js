@@ -3,6 +3,8 @@ import { Vision, ASSIST } from "./vision.js";
 import { OnlineNet, LocalNet } from "./net.js";
 import { RULES, OPTIONS, WEAPONS, MAINS, cleanName } from "./logic.js";
 import { play, unlock, setMuted, buzz } from "./sound.js";
+import { HordeNet } from "./horde-net.js";
+import { HordeUI, pontos } from "./horde-ui.js";
 import { art } from "./art.js";
 import qrcode from "./vendor/qrcode.mjs";
 
@@ -27,7 +29,7 @@ const myId = (() => {
 
 // ── estado ──
 let net = null, room = null, view = null, offset = 0, linked = false;
-let screen_ = "home", running = false, scene = null;
+let screen_ = "home", running = false, scene = null, horde = null;
 const vision = new Vision($("cam"));
 let assist = store.get("assist") in ASSIST ? store.get("assist") : "normal";
 let muted = store.get("mudo") === "1";
@@ -88,9 +90,26 @@ $("fJoin").onsubmit = (e) => {
   const n = readName();
   if (n) enterRoom(c, n);
 };
+$("bHorde").onclick = async () => {
+  store.set("nome", cleanName($("name").value) || store.get("nome") || "");
+  unlock();
+  retry = $("bHorde");
+  if (!(await prepare(true))) return;
+  G.seen = 0;
+  G.asked = "";
+  view = null;
+  net = new HordeNet(cleanName($("name").value) || "Você", gun, { ...handlers, horde: (e) => horde.event(e) });
+};
+function drawBest() {
+  let r = null;
+  try { r = JSON.parse(store.get("horda")); } catch { /* sem recorde */ }
+  text("best", r?.score ? `Seu recorde: horda ${r.wave}, ${pontos(r.score)} pontos` : "Sozinho. Seu cômodo vira o cenário.");
+}
+drawBest();
 $("bTrain").onclick = async () => {
   store.set("nome", cleanName($("name").value) || store.get("nome") || "");
   unlock();
+  retry = $("bTrain");
   if (!(await prepare())) return;
   G.seen = 0;
   G.asked = "";
@@ -141,7 +160,9 @@ function goHome(note = "") {
   view = null;
   room = null;
   stopGame();
+  horde?.forget();
   vision.closeCamera();
+  drawBest();
   history.replaceState(null, "", "/");
   $("bCreate").textContent = "Criar duelo";
   $("fJoin").style.display = "";
@@ -190,12 +211,12 @@ function setAssist() {
 }
 setAssist();
 const useIcon = (href) => `<svg><use href="${href}"/></svg>`;
-for (const id of ["oGun", "dGun"]) {
+for (const id of ["oGun", "dGun", "sGun"]) {
   seg(id, MAINS, (k) => WEAPONS[k].name, (k) => { gun = k; store.set("arma", k); askGun(); drawGuns(); });
   for (const b of $(id).children) b.insertAdjacentHTML("afterbegin", useIcon(`#g-${b.dataset.v}`));
 }
 function drawGuns() {
-  mark("oGun", gun); mark("dGun", gun);
+  mark("oGun", gun); mark("dGun", gun); mark("sGun", gun);
   text("gunNote", `${WEAPONS[gun].note} A pistola vai sempre junto.`);
 }
 drawGuns();
@@ -238,7 +259,9 @@ $("bReady").onclick = async () => {
 // ── preparo: movimento, câmera, modelos ──
 let motionAsked = false;
 let prepCancel = null;
-async function prepare() {
+let retry = $("bTrain"); // o que "Tentar de novo" repete fora de uma sala
+/** @param solo na horda entra o medidor do cômodo no lugar do detector de pessoas */
+async function prepare(solo = false) {
   // Estes dois exigem o toque da pessoa: precisam vir antes de qualquer espera.
   const motion = !motionAsked && typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission
     ? DeviceOrientationEvent.requestPermission().catch(() => "denied") : Promise.resolve("granted");
@@ -248,11 +271,11 @@ async function prepare() {
   }
   const $p = $("prep");
   $p.classList.remove("err");
-  text("prT", "Preparando a mira");
+  text("prT", solo ? "Acordando os mortos" : "Preparando a mira");
   text("prP", "Permita a câmera e o movimento quando o celular perguntar.");
   const bar = (p) => { $("prB").style.width = `${p * 100}%`; };
-  bar(vision.progress);
-  vision.onprogress = bar;
+  bar(solo ? 0 : vision.progress);
+  vision.onprogress = solo ? () => {} : bar;
   on("prep", true);
   let cancelled = false;
   const cancel = new Promise((r) => { prepCancel = () => { cancelled = true; r(false); }; });
@@ -261,12 +284,20 @@ async function prepare() {
     motionAsked = true;
     listenMotion();
     await vision.openCamera();
-    text("prP", "Baixando o detector de pessoas. É só na primeira vez.");
+    text("prP", solo ? "Baixando os monstros e o medidor do cômodo. É só na primeira vez." : "Baixando o detector de pessoas. É só na primeira vez.");
     if (!scene) {
       scene = new Scene($("gl"));
       await scene.load();
     }
-    await vision.load();
+    // Os dois juntos não cabem na memória de muito celular.
+    if (solo) {
+      vision.unload();
+      horde ??= new HordeUI({ scene, vision, store, call, toast, number, pulse, hasMotion, resize: layout, assist: () => assist, net: () => net, onDeath: (who) => die(who) });
+      await horde.load(bar);
+    } else {
+      horde?.depth.unload();
+      await vision.load();
+    }
     return true;
   })();
   try {
@@ -298,7 +329,7 @@ function explain(e) {
       return ["Não deu para preparar", `Confira a internet e tente de novo.\n\n(${String(e?.message ?? e).slice(0, 120)})`];
   }
 }
-$("prOk").onclick = () => { on("prep", false); if (net) $("bReady").click(); else $("bTrain").click(); };
+$("prOk").onclick = () => { on("prep", false); if (net) $("bReady").click(); else retry.click(); };
 $("prNo").onclick = () => { prepCancel?.(); on("prep", false); };
 
 // ── para onde o celular aponta ──
@@ -339,6 +370,7 @@ function updateLook(dt) {
   }
   const ang = rot ? rot * 90 : (screen.orientation?.angle ?? window.orientation ?? 0);
   lookFrom(scene.look, M.a, M.b, M.g, ang);
+  if (net?.solo) horde.steady(scene.look, performance.now());
   // Quanto do "para cima" da tela é mesmo para cima.
   const q = scene.look;
   const upY = 1 - 2 * (q.x * q.x + q.z * q.z), fwdY = -2 * (q.y * q.z - q.w * q.x);
@@ -411,6 +443,7 @@ function call(big, small = "", ms = 1200, word = true) {
   clearTimeout(callT);
   if (ms) callT = setTimeout(() => on("call", false), ms);
 }
+const reloadMs = () => view.me.reloadMs ?? WEAPONS[view.me.gun].reloadMs;
 const pulse = (el, frames, ms) => el.animate(frames, { duration: ms, easing: "ease-out" });
 
 function onEvent(e) {
@@ -425,7 +458,7 @@ function onEvent(e) {
     case "block": if (mine && performance.now() - G.blockAt > 700) { G.blockAt = performance.now(); number("protegido", ""); }
       play("block");
       break;
-    case "reload": if (mine) { const k = view.me.gun; syncGun(); setZoom(false); scene.reload(WEAPONS[k].reloadMs / 1000); play("reload", k); } break;
+    case "reload": if (mine) { const k = view.me.gun; syncGun(); setZoom(false); scene.reload(reloadMs() / 1000); play("reload", k); } break;
     case "heal": if (mine) { setZoom(false); scene.heal(RULES.healMs / 1000); play("heal"); } break;
     case "healed": toast("+50 de vida"); play("healed"); break;
     case "pick": play("item"); toast(`Tem ${thing(e)} por perto`); break;
@@ -472,12 +505,14 @@ function gotHit(e) {
   pulse($("hurt"), [{ opacity: 1 }, { opacity: 0 }], 480);
   if (e.kill) { text("killGun", `com ${WEAPONS[e.gun].um}`); die(); }
 }
-function die() {
+/** @param who o monstro, na horda */
+function die(who) {
   G.holding = false;
   setZoom(false);
   scene.hide();
   play("death");
-  text("killer", view.foe.name);
+  text("killer", who ?? view.foe.name);
+  if (who) text("killGun", `na horda ${net.h.wave}`);
   const d = $("dead");
   d.classList.remove("fade");
   on("dead", true);
@@ -527,7 +562,9 @@ function drawAmmo() {
 }
 function drawHud() {
   const v = view, m = v.me;
-  text("sMe", m.kills); text("sFoe", v.foe?.kills ?? 0);
+  const H = v.horde, idle = !!H && (H.phase === "scan" || H.phase === "choose");
+  text("sMe", H ? pontos(H.score) : m.kills); text("sFoe", H ? H.left : v.foe?.kills ?? 0);
+  if (H) text("clock", H.wave ? `Horda ${H.wave}` : "");
   text("hpN", m.hp);
   $("hpA").style.height = `${m.hp}%`;
   $("hpB").style.height = `${m.armor}%`;
@@ -535,7 +572,7 @@ function drawHud() {
   $("low").style.setProperty("--low", m.dead ? 0 : [0, 0.95, 0.6, 0.27, 0][Math.ceil(m.hp / 25)] ?? 0);
   syncGun();
   drawAmmo();
-  text("mags", `/ ${m.mags}`);
+  text("mags", m.mags >= 99 ? "/ ∞" : `/ ${m.mags}`);
   $("bReload").classList.toggle("dim", !(m.mags > 0 && m.ammo < WEAPONS[m.gun].mag));
   text("kits", m.kits);
   $("bHeal").classList.toggle("dim", !(m.kits > 0 && m.hp < RULES.hp));
@@ -548,12 +585,12 @@ function drawHud() {
     if (m.pick) {
       const h = scene.heading();
       const base = hasMotion() ? h.yaw : M.yaw;
-      scene.showItem(m.pick.gun ?? m.pick.type, base + (m.pick.yaw * Math.PI) / 180, (m.pick.pitch * Math.PI) / 180);
+      scene.showItem(m.pick.gun ?? m.pick.type, base + (m.pick.yaw * Math.PI) / 180, (m.pick.pitch * Math.PI) / 180, m.pick.at && horde.itemAt(m.pick.at));
       $("ptrI").setAttribute("href", m.pick.gun ? `#g-${m.pick.gun}` : ICON[m.pick.type]);
     } else scene.hideItem();
   }
-  $("stage").classList.toggle("off", v.phase !== "playing" || !!m.dead);
-  if (v.phase === "playing" && !m.dead && !v.paused && scene.lowerTo === 1) scene.raise();
+  $("stage").classList.toggle("off", v.phase !== "playing" || !!m.dead || idle);
+  if (v.phase === "playing" && !idle && !m.dead && !v.paused && scene.lowerTo === 1) scene.raise();
   drawPause();
 }
 function drawPause() {
@@ -574,7 +611,7 @@ function drawPause() {
 }
 
 // ── ações ──
-const canAct = () => running && view?.phase === "playing" && !view.paused && !view.me.dead && linked;
+const canAct = () => running && view?.phase === "playing" && !["scan", "choose"].includes(view.horde?.phase) && !view.paused && !view.me.dead && linked;
 function fire() {
   const t = performance.now();
   if (!canAct() || $("turn").classList.contains("on")) return;
@@ -585,7 +622,7 @@ function fire() {
     play("dry");
     G.holding = false;
     if (view.me.mags > 0) reload();
-    else toast("Sem munição: procure um pente");
+    else toast(net.solo ? "Sem munição: troque para a pistola" : "Sem munição: procure um pente");
     return;
   }
   const n = G.n++;
@@ -602,6 +639,7 @@ function fire() {
   $("cross").style.setProperty("--g", W.fireMs > 400 ? "18px" : "11px");
   setTimeout(() => $("cross").style.setProperty("--g", "0px"), 90);
   drawAmmo();
+  if (net.solo) return horde.shoot(n, view.me.gun);
   // Perto, médio, longe: só a escopeta liga para isso.
   const far = (m) => (m == null ? 1 : m < 3 ? 0 : m < 5 ? 1 : 2);
   if (drone) return void net.send({ k: "hit", n, zone: drone, far: far(scene.drone.dist) });
@@ -614,7 +652,7 @@ function fire() {
 }
 function reload() {
   if (!canAct() || scene.anim) return;
-  if (view.me.mags < 1) return toast("Sem pentes: procure um pela casa");
+  if (view.me.mags < 1) return toast(net.solo ? "Sem pentes: troque de arma" : "Sem pentes: procure um pela casa");
   if (G.ammo >= WEAPONS[view.me.gun].mag) return;
   net.send({ k: "reload" });
 }
@@ -659,9 +697,11 @@ $("bQuit").onclick = () => {
   if (linked && view?.phase !== "over") net.send({ k: "quit" });
   else goHome();
 };
+$("bScanNo").onclick = () => goHome();
 $("bAgain").onclick = () => {
   unlock();
   if (net.local) { G.overAt = 0; on("over", false); }
+  if (net.solo) { net.fresh(); return net.push(); }
   net.send({ k: "ready", on: !view.me.ready });
 };
 $("bBack").onclick = () => {
@@ -711,6 +751,7 @@ async function awake() {
   try { if (running && !document.hidden) lock = await navigator.wakeLock?.request("screen"); } catch { /* bateria fraca */ }
 }
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && running && net?.solo && canAct()) net.send({ k: "pause" });
   if (document.hidden || !running) return;
   awake();
   const t = vision.stream?.getVideoTracks()[0];
@@ -733,7 +774,8 @@ function startGame() {
   scene.hideItem();
   show("game");
   layout();
-  vision.run(true);
+  if (net.solo) horde.enter();
+  else vision.run(true);
   awake();
   lastT = performance.now();
   cancelAnimationFrame(raf);
@@ -744,6 +786,7 @@ function stopGame() {
   setZoom(false);
   cancelAnimationFrame(raf);
   vision.run(false);
+  horde?.leave();
   lock?.release?.().catch(() => {});
   lock = null;
   on("over", false);
@@ -766,7 +809,9 @@ function frame(t) {
   }
   updateLook(dt);
   if (vision.light) scene.ambient(...vision.light);
+  if (net.solo) horde.frame(dt, t, !!v.paused);
   scene.render(dt);
+  if (!running) return;
 
   // contagens
   let target = null, label = "";
@@ -781,14 +826,14 @@ function frame(t) {
   if (v.phase === "playing") {
     const frozen = v.paused ? v.paused.at : T;
     const left = v.sudden ? 0 : Math.max(0, Math.ceil((v.endsAt - frozen) / 1000));
-    text("clock", v.sudden ? "súbita" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
-    $("clock").classList.toggle("hot", v.sudden || left <= 30);
+    if (!v.horde) text("clock", v.sudden ? "súbita" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+    $("clock").classList.toggle("hot", !v.horde && (v.sudden || left <= 30));
     if (v.me.dead) text("respawn", Math.max(1, Math.ceil((v.me.dead - frozen) / 1000)));
     if (v.me.hp <= 30 && !v.me.dead && !v.paused && t - lastHeart > 900) { lastHeart = t; play("heart"); }
     const auto = WEAPONS[v.me.gun].holdMs;
     if (G.holding && auto && t - G.lastFire >= auto) fire();
     aimAndItems(dt);
-    if (net.local && !v.paused) {
+    if (net.local && !net.solo && !v.paused) {
       if (!scene.drone.visible && !v.foe.dead) moveDrone(true);
       else if (scene.drone.visible && t > G.droneAt) moveDrone();
     }
@@ -797,7 +842,7 @@ function frame(t) {
 function aimAndItems(dt) {
   const v = view;
   const seen = vision.last && performance.now() - vision.last.at < 350 ? vision.last.zone : null;
-  const locked = !!seen || (net.local && !!scene.droneHit(vision.zoom > 1 ? 1 : WEAPONS[v.me.gun].spread));
+  const locked = net.solo ? canAct() && horde.aimed() : !!seen || (net.local && !!scene.droneHit(vision.zoom > 1 ? 1 : WEAPONS[v.me.gun].spread));
   $("cross").classList.toggle("lock", locked);
   const ring = $("ring");
   const busy = v.me.reload || v.me.heal;
@@ -828,7 +873,7 @@ function aimAndItems(dt) {
   } else $("ptr").style.display = "none";
   let k = 0, green = false;
   if (busy && v.me.heal) { k = 1 - (v.me.heal - now()) / RULES.healMs; green = true; }
-  else if (busy) k = 1 - (v.me.reload - now()) / WEAPONS[v.me.gun].reloadMs;
+  else if (busy) k = 1 - (v.me.reload - now()) / reloadMs();
   else if (G.aimHold > 0) k = G.aimHold / 0.55;
   ring.style.opacity = k > 0 && !v.paused ? 1 : 0;
   ring.style.setProperty("--o", 276.5 * (1 - Math.min(1, Math.max(0, k))));
@@ -840,6 +885,8 @@ function drawOver() {
   const v = view;
   if (!running || v?.phase !== "over" || !v.foe) return;
   const first = !$("over").classList.contains("on");
+  $("over").classList.toggle("solo", !!v.horde);
+  if (v.horde) return first && hordeOver(v);
   const won = v.winner === "me";
   if (first) {
     play(won ? "win" : "lose");
@@ -874,5 +921,30 @@ function drawOver() {
   $("bAgain").style.fontSize = net.local || v.me.ready || v.foe.ready ? "23px" : "";
 }
 
+function hordeOver(v) {
+  const H = v.horde, p = v.me, { beat, old } = horde.record(H);
+  play(beat ? "win" : "lose");
+  $("over").classList.add("lost");
+  on("dead", false);
+  on("over", true);
+  text("oTitle", beat ? "Novo recorde" : "Te pegaram");
+  text("oSub", beat && old.score ? `O anterior era ${pontos(old.score)}` : beat || !old.score ? "" : `Seu recorde: ${pontos(old.score)}, na horda ${old.wave}`);
+  text("oMe", pontos(H.score)); text("oMeN", "pontos");
+  text("oFoe", H.wave); text("oFoeN", "horda");
+  document.querySelector(".t.me").classList.add("win");
+  document.querySelector(".t.foe").classList.add("win");
+  $("oStats").replaceChildren(...[["Eliminados", H.kills], ["Baratas esmagadas", H.bugs], ["Eliminados na cabeça", H.heads], ["Maior sequência", H.best],
+    ["Pontaria", p.shots ? `${Math.round((100 * p.hits) / p.shots)}%` : "–"]].map(([l, n]) => {
+    const tr = document.createElement("tr"), th = document.createElement("th"), td = document.createElement("td");
+    th.textContent = l; td.textContent = n;
+    tr.append(th, td);
+    return tr;
+  }));
+  text("oBetTxt", "");
+  text("bBack", "Sair"); text("bAgain", "Jogar de novo");
+  $("bAgain").classList.remove("on");
+  $("bAgain").style.fontSize = "23px";
+}
+
 layout();
-if (["localhost", "127.0.0.1"].includes(location.hostname)) window.__duelo = { G, M, vision, get view() { return view; }, get scene() { return scene; }, get net() { return net; } };
+if (["localhost", "127.0.0.1"].includes(location.hostname)) window.__duelo = { G, M, vision, get view() { return view; }, get scene() { return scene; }, get net() { return net; }, get horde() { return horde; } };
